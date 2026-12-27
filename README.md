@@ -55,7 +55,7 @@
   - 单条规则支持窗口标题关键词、进程名（`exe:notepad.exe` 或 `code.exe`）、`!` 排除前缀及逗号/分号多条件（例如 `exe:notepad.exe, !Admin`）。
   - 默认开启 **敏感应用自动保护**，焦点进入常见密码管理器、锁屏及系统凭据提示（KeePass / KeePassXC / 1Password / Bitwarden / Enpass / ProtonPass / NordPass / Keeper / CredentialUIBroker / LockApp 等）或自定义排除应用时，键盘钩子直接提前跳过、零触碰按键状态，全局快捷键与 Spotlight 亦拒绝向其注入文本。
 - **桌面纵深安全与防跳板加固**：
-  - **极简零第三方依赖**：仅依赖微软官方 `windows-sys`，无遥测、无后台联网（仅在用户主动点击检查更新时访问 GitHub Releases）。
+  - **极简零第三方依赖**：仅依赖微软官方 `windows-sys`，无遥测、零数据上报（默认启动后 5 秒静默检查一次 GitHub Releases 并在有新版本时提醒，可在设置中一键关闭实现完全离线）。
   - 支持在设置中开启 **本机加密短语库 (DPAPI)**，使用 Windows DPAPI 对 `Data/library.dat`、自动备份及 `usage.dat` 进行当前账户级本地加密，并在释放原生解密缓冲前执行内存清零（导出 `.qkeys` 时会提醒以明文导出以便跨机迁移）。
   - 恢复外部 `.qkeys` 备份时自动扫描并明文列出高风险可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标（涵盖裸命令名如 `cmd`/`powershell`、`%COMSPEC%` 环境变量、UNC 路径、非常规协议、RTLO 伪装字符与脚本/镜像扩展名）时强制二次确认。
   - 启动时启用 `LOAD_LIBRARY_SEARCH_SYSTEM32` 防便携目录 DLL 劫持、声明 `asInvoker` 最小权限清单、使用命名 Mutex 保证单实例运行。
@@ -149,7 +149,7 @@ cargo build --release
   - Match rules by window title, executable name (`exe:notepad.exe` or `code.exe`), `!` exclusion prefix, and comma/semicolon-separated conditions (e.g. `exe:notepad.exe, !Admin`).
   - Built-in **Auto-guard password apps** (enabled by default) short-circuits the keyboard hook before `ToUnicodeEx` and blocks hotkey/Spotlight text injection inside common password managers and Windows credential/lock prompts (KeePass, KeePass2, KeePassXC, 1Password, Bitwarden, Enpass, ProtonPass, NordPass, Keeper, CredentialUIBroker, LockApp, etc.), alongside a custom global excluded apps list.
 - **Defense-in-Depth Security & Local Vault Encryption**:
-  - **Minimal attack surface**: Only depends on Microsoft's `windows-sys` crate—no telemetry, no background network calls unless you explicitly check for updates.
+  - **Minimal attack surface**: Only depends on Microsoft's `windows-sys` crate—no telemetry and zero user data sent (an optional startup check queries GitHub Releases after 5s to notify you of new versions, never downloads automatically, and can be toggled off in Preferences for 100% offline use).
   - Optional **Encrypt library (DPAPI)** encrypts `Data/library.dat`, automatic backups, and `Data/usage.dat` to the current Windows user account, volatile-zeroizing decrypted DPAPI buffers before freeing memory (exporting `.qkeys` warns that exports are plaintext for cross-PC portability).
   - Restoring `.qkeys` files inspects and lists risky executable/script/external-protocol `open` targets before import; executing high-risk `open` targets (including bare commands like `cmd`/`powershell`, `%ENV%` expansions, UNC paths, non-standard URI schemes, BiDi/RTLO spoofing, and script/image extensions) forces explicit confirmation.
   - Hardened with `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` anti-DLL-hijacking, an explicit `asInvoker` manifest, and a named single-instance mutex.

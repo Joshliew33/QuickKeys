@@ -1626,6 +1626,7 @@ impl Canvas {
                 | 78
                 | 84..=87
                 | 119
+                | 120
         ) || (id == 15 && VIEW.get().settings)
         {
             c.card
@@ -1640,7 +1641,7 @@ impl Canvas {
         let focus = d.itemState & ODS_FOCUS != 0;
 
         // Anti-aliased toggle switches
-        if matches!(id, 20 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119) {
+        if matches!(id, 20 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119 | 120) {
             let on = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) != 0 };
             let t = progress(h, on);
             let off_track = if c.light { 0xcbd2e0 } else { 0x2c3242 };
@@ -1649,7 +1650,7 @@ impl Canvas {
             let track_w = px(34);
             let track_h = px(18);
             let y = (height - track_h) / 2;
-            let right_side = matches!(id, 52..=56 | 58 | 66..=68 | 78 | 119);
+            let right_side = matches!(id, 52..=56 | 58 | 66..=68 | 78 | 119 | 120);
             let x = if right_side { w - track_w - px(8) } else { 0 };
             self.aa_rect(
                 [x, y, track_w, track_h],
@@ -2268,6 +2269,7 @@ pub fn hover(win: HWND, h: HWND) {
                     | 69..=74
                     | 78..=89
                     | 119
+                    | 120
             ) {
             h as usize
         } else {
