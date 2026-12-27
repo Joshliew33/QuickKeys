@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="110" viewBox="0 0 328 110">
+<defs>
+<linearGradient id="sky" x2="0.35" y2="1"><stop stop-color="#14152e"/><stop offset=".45" stop-color="#393475"/><stop offset=".81" stop-color="#9b63e6"/><stop offset="1" stop-color="#ff949e"/></linearGradient>
+<radialGradient id="moon"><stop stop-color="#ffd1ca" stop-opacity=".86"/><stop offset="1" stop-color="#ff9dba" stop-opacity="0"/></radialGradient>
+<linearGradient id="shade"><stop stop-color="#151526" stop-opacity=".89"/><stop offset="1" stop-color="#26144b" stop-opacity="0"/></linearGradient>
+<linearGradient id="mist" x2="0" y2="1"><stop stop-color="#181731" stop-opacity="0"/><stop offset="1" stop-color="#11121f"/></linearGradient>
+<linearGradient id="bolt" x2="0.6" y2="1"><stop stop-color="#e6dcff"/><stop offset=".5" stop-color="#c7a7ff"/><stop offset="1" stop-color="#8e71ff"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H328V110H0Z"/>
+<circle cx="249" cy="61" r="88" fill="url(#moon)"/>
+<circle cx="249" cy="61" r="23" fill="#ffdecc"/>
+<path fill="#ffd5df" opacity=".39" d="M155 61L206 58L220 60L263 61Z M217 52L260 51L286 52Z M240 65L296 63L302 65Z"/>
+<path fill="#a165cd" d="M115 73L155 55L171 61L192 53L212 66L226 63L240 70L254 65L280 69L316 51L328 56V110H120Z"/>
+<path fill="#6343a6" d="M0 64L120 69L139 62L150 65L165 55L176 60L188 43L204 61L209 59L220 68L227 68L243 78L258 68L268 69L297 44L311 54L328 47V110H0Z"/>
+<path fill="#c994fc" d="M188 43L204 61L209 59L220 68L207 64L204 66L196 60L197 63L187 52L182 57ZM297 44L292 54L286 55L283 61L264 74Z"/>
+<path fill="#3c3072" d="M0 72L113 65L143 56L167 65L180 65L200 74L215 72L241 84L259 78L275 72L289 74L316 59L328 60V110H0Z"/>
+<path fill="#241f48" d="M0 66L137 72L165 78L179 77L217 90L241 92L275 80L294 79L328 64V110H0Z"/>
+<path fill="#151529" d="M0 80L151 82L220 96L277 91L328 75V110H0Z"/>
+<path fill="url(#shade)" d="M0 0H208V110H0Z"/>
+<path fill="url(#mist)" d="M0 75H328V110H0Z"/>
+<g fill="#fff" opacity=".8"><circle cx="162" cy="17" r="1"/><circle cx="67" cy="12" r=".7"/><circle cx="289" cy="28" r=".9"/><circle cx="182" cy="29" r=".6"/><circle cx="300" cy="11" r="1"/><circle cx="246" cy="14" r=".7"/><circle cx="121" cy="22" r=".7"/><path d="M204 21l1 4 4 1-4 1-1 4-1-4-4-1 4-1zM272 17l.7 2.7 2.7.7-2.7.7-.7 2.7-.7-2.7-2.7-.7 2.7-.7z"/></g>
+<path d="M38 26H56L43 43H57L28 73L34 51H20Z" fill="url(#bolt)"/>
+<text x="65" y="55" font-family="DejaVu Sans" font-size="22" font-weight="bold" letter-spacing="-1" fill="white">QuickKeys</text>
+<text x="67" y="72" font-family="DejaVu Sans" font-size="8" letter-spacing="2.6" fill="#d2c4ff">PORTABLE</text>
+</svg>

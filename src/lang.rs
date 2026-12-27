@@ -1,0 +1,246 @@
+thread_local! { static LANG: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+pub fn index() -> usize {
+    LANG.get()
+}
+#[cfg(any(windows, test))]
+pub fn select(n: usize) {
+    LANG.set(if n < 3 { n } else { 0 });
+}
+pub fn tr(s: &'static str) -> &'static str {
+    let pair = match s {
+        "无法启用输入触发串" => ["無法啟用輸入觸發串", "Cannot enable text triggers."],
+        "语言 / Language" => ["語言 / Language", "Language / 语言"],
+        "偏好设置" => ["偏好設置", "Preferences"],
+        "外观主题" => ["外觀主題", "Theme"],
+        "全局字号" => ["全局字號", "Text size"],
+        "菜单、列表、标题和正文" => {
+            ["菜單、列表、標題和正文", "Menus, lists, headings and text"]
+        }
+        "窗口与输入" => ["窗口與輸入", "Window and input"],
+        "点击录制搜索快捷键" => ["點擊錄製搜索快捷鍵", "Click to record"],
+        "短语库" => ["短語庫", "Library"],
+        "描述" => ["描述", "Description"],
+        "快捷键" => ["快捷鍵", "Hotkey"],
+        "触发串" => ["觸發串", "Trigger"],
+        "窗口标题 · 留空不限" => ["窗口標題 · 留空不限", "Window title (optional)"],
+        "发送预览" => ["發送預覽", "Preview"],
+        "只读" => ["只讀", "Read only"],
+        "QuickKeys   ·   快捷短语" => ["QuickKeys   ·   快捷短語", "QuickKeys   ·   Snippets"],
+        "暮光紫" => ["暮光紫", "Dusk"],
+        "极光青" => ["極光青", "Tide"],
+        "晚霞粉" => ["晚霞粉", "Rose"],
+        "返回" => ["返回", "Back"],
+        "重置" => ["重置", "Std"],
+        "编辑" => ["編輯", "Edit"],
+        "界面动画" => ["界面動畫", "Animations"],
+        "记住窗口大小" => ["記住窗口大小", "Remember size"],
+        "窗口置顶" => ["窗口置頂", "Always on top"],
+        "额外放大正文" => ["額外放大正文", "Larger editor text"],
+        "默认剪贴板粘贴" => ["默認剪貼板粘貼", "Paste by default"],
+        "还原窗口大小" => ["還原窗口大小", "Reset window"],
+        "复制全文" => ["複製全文", "Copy all"],
+        "设置" => ["設置", "Setup"],
+        "操作" => ["操作", "Menu"],
+        "搜索快捷键" => ["搜索快捷鍵", "Search key"],
+        "启用" => ["啓用", "On"],
+        "托盘" => ["托盤", "Tray"],
+        "退出" => ["退出", "Exit"],
+        "新建短语" => ["新建短語", "New text"],
+        "文件或网址" => ["文件或網址", "File / URL"],
+        "全部" => ["全部", "All"],
+        "短语" => ["短語", "Text"],
+        "文件" => ["文件", "Files"],
+        "搜索短语库" => ["搜索短語庫", "Search library"],
+        "没有匹配的条目。\r\n试试其他关键词或切换分类。" => [
+            "沒有匹配的條目。\r\n試試其他關鍵詞或切換分類。",
+            "No matches.\r\nTry another search or category.",
+        ],
+        "未设置" => ["未設置", "None"],
+        "启用此条" => ["啓用此條", "Enabled"],
+        "收起选项  −" => ["收起選項  −", "Less  −"],
+        "发送" => ["發送", "Send"],
+        "立即触发" => ["立即觸發", "Instant"],
+        "区分大小写" => ["區分大小寫", "Match case"],
+        "手动确认" => ["手動確認", "Confirm"],
+        "删除结束符" => ["刪除結束符", "Drop end"],
+        "词内触发" => ["詞內觸發", "In words"],
+        "剪贴板粘贴" => ["剪貼板粘貼", "Paste"],
+        "保留触发串" => ["保留觸發串", "Keep trigger"],
+        "原样发送" => ["原樣發送", "Raw text"],
+        "日期" => ["日期", "Date"],
+        "时间" => ["時間", "Time"],
+        "选择文件…" => ["選擇文件…", "Browse…"],
+        "预览" => ["預覽", "View"],
+        "更多" => ["更多", "More"],
+        "取消修改" => ["取消修改", "Revert"],
+        "删除" => ["刪除", "Del"],
+        "保存" => ["保存", "Save"],
+        "录制快捷键" => ["錄製快捷鍵", "Set hotkey"],
+        "已启用" => ["已啓用", "Active"],
+        "已暂停" => ["已暫停", "Paused"],
+        "该组合键已在使用，请换一个。" => [
+            "該組合鍵已在使用，請換一個。",
+            "This hotkey is already taken.",
+        ],
+        "搜索快捷键不能为空" => ["搜索快捷鍵不能爲空", "A search hotkey is required."],
+        "点击保存后生效。" => ["點擊保存後生效。", "Save to apply."],
+        "有未保存的修改。放弃这些修改吗？" => [
+            "有未保存的修改。放棄這些修改嗎？",
+            "Discard unsaved changes?",
+        ],
+        "快捷短语" => ["快捷短語", "Snippet"],
+        "选择文件或粘贴网址，然后保存。" => [
+            "選擇文件或粘貼網址，然後保存。",
+            "Choose a file or paste a URL, then save.",
+        ],
+        "描述留空时，自动使用正文首行。" => [
+            "描述留空時，自動使用正文首行。",
+            "Leave blank to use the first line.",
+        ],
+        "请先填写内容" => ["請先填寫內容", "Enter some content."],
+        "请只填写一个路径或网址" => {
+            ["請只填寫一個路徑或網址", "Enter a single path or URL."]
+        }
+        "请填写不含 | 的名称" => [
+            "請填寫不含 | 的名稱",
+            "Enter a name without a vertical bar.",
+        ],
+        "触发串请使用最多 64 个英文、数字或半角符号，不含空格。" => [
+            "觸發串請使用最多 64 個英文、數字或半角符號，不含空格。",
+            "Use up to 64 printable ASCII characters without spaces.",
+        ],
+        "输入触发串仅适用于短语。" => [
+            "輸入觸發串僅適用於短語。",
+            "Only snippets support text triggers.",
+        ],
+        "未保存" => ["未保存", "Edited"],
+        "已保存" => ["已保存", "Saved"],
+        "新建" => ["新建", "New"],
+        "使用剪贴板粘贴将覆盖当前剪贴板内容。是否启用？" => [
+            "使用剪貼板粘貼將覆蓋當前剪貼板內容。是否啓用？",
+            "Pasting will overwrite your clipboard. Enable it?",
+        ],
+        "设置已保存。" => ["設置已保存。", "Settings saved."],
+        "请先选择一个条目。" => ["請先選擇一個條目。", "Select an item first."],
+        "请先保存新条目。" => ["請先保存新條目。", "Save the new item first."],
+        "副本已清除快捷键和触发串，保存后新增。" => [
+            "副本已清除快捷鍵和觸發串，保存後新增。",
+            "Hotkey and trigger cleared. Save to add the copy.",
+        ],
+        "复制失败" => ["複製失敗", "Copy failed."],
+        "已复制正文。" => ["已複製正文。", "Text copied."],
+        "请按组合键…" => ["請按組合鍵…", "Press keys…"],
+        "按组合键或 F1–F11，Esc 取消，退格清除。" => [
+            "按組合鍵或 F1–F11，Esc 取消，退格清除。",
+            "Press a shortcut or F1–F11. Esc cancels, Backspace clears.",
+        ],
+        "剪贴板粘贴会覆盖原有剪贴板内容。" => [
+            "剪貼板粘貼會覆蓋原有剪貼板內容。",
+            "Paste mode overwrites your clipboard.",
+        ],
+        "展开选项  ＋" => ["展開選項  ＋", "More  +"],
+        "发送方式已更改，点击保存后生效。" => [
+            "發送方式已更改，點擊保存後生效。",
+            "Send mode changed. Save to apply.",
+        ],
+        "已复制" => ["已複製", "Copied"],
+        "剪贴板忙，请重试。" => ["剪貼板忙，請重試。", "Clipboard busy. Try again."],
+        "无法复制" => ["無法複製", "Cannot copy."],
+        "请选择 UTF-8 编码的文本文件" => {
+            ["請選擇 UTF-8 編碼的文本文件", "Choose a UTF-8 text file."]
+        }
+        "请选择小于 900 KB 的纯文本文件" => [
+            "請選擇小於 900 KB 的純文本文件",
+            "Choose a text file under 900 KB.",
+        ],
+        "确定删除这条规则？" => ["確定刪除這條規則？", "Delete this rule?"],
+        "请检查快捷键是否已被其他规则使用，以及名称和内容是否有效。" => {
+            [
+                "請檢查快捷鍵是否已被其他規則使用，以及名稱和內容是否有效。",
+                "Check for duplicate hotkeys or invalid names and content.",
+            ]
+        }
+        "相同窗口下已有这个触发串，请更换或停用旧条目。" => [
+            "相同窗口下已有這個觸發串，請更換或停用舊條目。",
+            "Trigger already used in this window. Change it or disable the other rule.",
+        ],
+        "已保存，立即生效。" => ["已保存，立即生效。", "Saved and applied."],
+        "已删除。" => ["已刪除。", "Deleted."],
+        "请使用 .qkeys 文件" => ["請使用 .qkeys 文件", "Choose a .qkeys file."],
+        "已导出已保存的短语库。" => {
+            ["已導出已保存的短語庫。", "Saved library exported."]
+        }
+        "恢复短语库" => ["恢復短語庫", "Restore library"],
+        "短语库已恢复。" => ["短語庫已恢復。", "Library restored."],
+        "打开文件或网址" => ["打開文件或網址", "Open file or URL"],
+        "编辑工具" => ["編輯工具", "Tools"],
+        "发送方式" => ["發送方式", "Send mode"],
+        "快捷操作" => ["快捷操作", "Actions"],
+        "新建短语\tCtrl+N" => ["新建短語\tCtrl+N", "New text\tCtrl+N"],
+        "保存\tCtrl+S" => ["保存\tCtrl+S", "Save\tCtrl+S"],
+        "创建副本\tCtrl+D" => ["創建副本\tCtrl+D", "Duplicate\tCtrl+D"],
+        "复制正文" => ["複製正文", "Copy text"],
+        "查找\tCtrl+F" => ["查找\tCtrl+F", "Find\tCtrl+F"],
+        "清空搜索" => ["清空搜索", "Clear search"],
+        "导出短语库" => ["導出短語庫", "Export library"],
+        "插入换行" => ["插入換行", "New line"],
+        "插入制表符" => ["插入製表符", "Insert tab"],
+        "插入文本文件" => ["插入文本文件", "Insert text file"],
+        "全选正文" => ["全選正文", "Select all"],
+        "撤销输入" => ["撤銷輸入", "Undo"],
+        "键盘输入" => ["鍵盤輸入", "Type"],
+        "原样键入" => ["原樣鍵入", "Type raw text"],
+        "原样粘贴" => ["原樣粘貼", "Paste raw text"],
+        "打开 QuickKeys" => ["打開 QuickKeys", "Open QuickKeys"],
+        "暂停全部快捷键" => ["暫停全部快捷鍵", "Pause hotkeys"],
+        "启用全部快捷键" => ["啓用全部快捷鍵", "Enable hotkeys"],
+        "退出 QuickKeys" => ["退出 QuickKeys", "Exit QuickKeys"],
+        "QuickKeys · 已启用" => ["QuickKeys · 已啓用", "QuickKeys · Active"],
+        "QuickKeys · 已暂停" => ["QuickKeys · 已暫停", "QuickKeys · Paused"],
+        "焦点已改变或按键未松开，取消输入" => [
+            "焦點已改變或按鍵未鬆開，取消輸入",
+            "Input cancelled. Focus changed or keys are still held.",
+        ],
+        "输入失败或不完整" => ["輸入失敗或不完整", "Input failed or incomplete."],
+        "输入描述或正文      ↑ ↓ 选择      Enter 执行      Esc 取消" => [
+            "輸入描述或正文      ↑ ↓ 選擇      Enter 執行      Esc 取消",
+            "Search     ↑ ↓ Select     Enter Run     Esc Cancel",
+        ],
+        "托盘暂不可用，关闭时会最小化。" => [
+            "托盤暫不可用，關閉時會最小化。",
+            "Tray unavailable. Closing will minimize the window.",
+        ],
+        "请先切换到要输入文字的应用，例如记事本。" => [
+            "請先切換到要輸入文字的應用，例如記事本。",
+            "Switch to the target app first.",
+        ],
+        "空格" => ["空格", "Space"],
+        "没有可用规则" => ["沒有可用規則", "No rules available."],
+        "规则已变化" => ["規則已變化", "Rules changed."],
+        "请选择要删除的规则" => ["請選擇要刪除的規則", "Select a rule to delete."],
+        _ => return s,
+    };
+    match index() {
+        0 => s,
+        i => pair[i - 1],
+    }
+}
+#[cfg(any(windows, test))]
+pub fn saved(data: &str) -> usize {
+    data.split_whitespace()
+        .nth(3)
+        .and_then(|n| n.parse().ok())
+        .filter(|n: &usize| *n < 3)
+        .unwrap_or(0)
+}
+#[test]
+fn languages() {
+    assert_eq!(saved("3 800 600"), 0);
+    assert_eq!(saved("3 800 600 9"), 0);
+    select(saved("3 800 600 1"));
+    assert_eq!(tr("设置"), "設置");
+    select(2);
+    assert_eq!(tr("设置"), "Setup");
+    select(0);
+    assert_eq!(tr("设置"), "设置");
+}

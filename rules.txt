@@ -1,0 +1,8 @@
+# 快捷键 | 名称或缩写 | text 或 open | 内容
+1|回复 hf|text|您好，已收到您的消息，我会尽快回复。
+2|签名 qm|text|谢谢！\n祝工作顺利
+3|日期 rq|text|{date}
+4|时间 sj|text|{time}
+5|记事本 jsb|open|notepad.exe
+6|计算器 jsq|open|calc.exe
+-|Rust 文档|open|https://doc.rust-lang.org/
