@@ -243,8 +243,9 @@ pub fn brush(v: u32) -> HBRUSH {
 }
 
 fn make_font(size: i32, bold: bool, mono: bool) -> HFONT {
+    type FontKey = (i32, i32, bool, bool);
     thread_local! {
-        static CACHE: RefCell<Vec<((i32, i32, bool, bool), usize)>> = const { RefCell::new(Vec::new()) };
+        static CACHE: RefCell<Vec<(FontKey, usize)>> = const { RefCell::new(Vec::new()) };
     }
     let key = (size, DPI.get() * SCALE.get(), bold, mono);
     CACHE.with(|cache| {

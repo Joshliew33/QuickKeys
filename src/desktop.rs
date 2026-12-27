@@ -471,16 +471,16 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
             }
             drop(listener.take());
             let active = p.capture == 0;
-            if active && let Some(pk) = p.pause_key {
-                if RegisterHotKey(
+            if active
+                && let Some(pk) = p.pause_key
+                && RegisterHotKey(
                     nil,
                     pk as i32,
                     (pk >> 8) as u32 | MOD_NOREPEAT,
                     (pk & 255) as u32,
                 ) != 0
-                {
-                    bound.push(pk);
-                }
+            {
+                bound.push(pk);
             }
             let on = p.on && active;
             if on {

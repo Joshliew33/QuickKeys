@@ -51,6 +51,7 @@ pub fn settings_ext(data: &str) -> (bool, u16, Option<u16>) {
         .unwrap_or((true, DEFAULT, None))
 }
 
+#[cfg(test)]
 pub fn settings(data: &str) -> (bool, u16) {
     let (on, launcher, _) = settings_ext(data);
     (on, launcher)

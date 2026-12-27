@@ -95,7 +95,7 @@ impl Options {
         )
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn matches(&self, title: &str) -> bool {
         self.matches_context(title, "")
     }
