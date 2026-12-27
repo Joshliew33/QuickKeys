@@ -1,5 +1,5 @@
 use super::*;
-use std::{fs, io::Write, path::PathBuf};
+use std::{fs, path::PathBuf};
 use windows_sys::Win32::{
     System::{LibraryLoader::GetModuleHandleW, Registry::*},
     UI::Controls::Dialogs::*,
@@ -97,9 +97,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             return 0;
         }
         match m {
+            WM_SETTINGCHANGE => {
+                PostMessageW(h, EVENT, 125, 0);
+                0
+            }
             WM_DPICHANGED => {
+                let suggested = &*(l as *const RECT);
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
                 night::sync_dpi(h);
-                night::reflow(h);
+                PostMessageW(h, EVENT, 126, 0);
                 0
             }
             WM_GETMINMAXINFO => {
@@ -183,6 +197,7 @@ pub struct Panel {
     path: PathBuf,
     labels: Vec<(HWND, &'static str)>,
     prefs: u32,
+    encrypted: bool,
 }
 
 fn set(h: HWND, s: &str) {
@@ -202,7 +217,17 @@ impl Panel {
         self.list
     }
 
-    pub fn new(data: String, path: PathBuf, rules: &[Rule], cli_minimized: bool) -> Self {
+    pub fn sensitive_guard(&self) -> bool {
+        self.prefs & (1 << 18) == 0
+    }
+
+    pub fn new(
+        data: String,
+        path: PathBuf,
+        rules: &[Rule],
+        cli_minimized: bool,
+        encrypted: bool,
+    ) -> Self {
         unsafe {
             let instance = GetModuleHandleW(null());
             let class = w!("QuickKeysPanel");
@@ -303,10 +328,10 @@ impl Panel {
                 (91, "简体中文"),
                 (92, "繁體中文"),
                 (93, "English"),
-                (80, "暮光紫"),
-                (81, "极光青"),
-                (82, "晚霞粉"),
-                (79, "清昼白"),
+                (80, "曜石黑"),
+                (81, "深海墨"),
+                (82, "暮霭金"),
+                (79, "云瓷白"),
                 (83, "返回"),
                 (84, "－"),
                 (85, "100%"),
@@ -323,6 +348,8 @@ impl Panel {
                 (66, "跟随系统深浅色"),
                 (67, "启动时收起到托盘"),
                 (68, "开机自启动"),
+                (78, "敏感应用自动保护"),
+                (119, "本机加密短语库 (DPAPI)"),
                 (57, "还原窗口大小"),
                 (69, "暂停快捷键"),
                 (74, "应用排除"),
@@ -487,6 +514,7 @@ impl Panel {
             let mut p = Self {
                 labels: labels.into_inner(),
                 prefs,
+                encrypted,
                 win,
                 filter,
                 list,
@@ -705,25 +733,19 @@ impl Panel {
 
     fn persist(&mut self, data: String) -> Result<(), String> {
         let backup = self.path.with_file_name("Backups").join("previous.qkeys");
-        fs::write(backup, &self.data).map_err(|e| match crate::lang::index() {
-            1 => format!("備份失敗：{e}"),
-            2 => format!("Backup failed. {e}"),
-            _ => format!("备份失败：{e}"),
+        vault::write_backup(&backup, &self.data, self.encrypted).map_err(|e| {
+            match crate::lang::index() {
+                1 => format!("備份失敗：{e}"),
+                2 => format!("Backup failed. {e}"),
+                _ => format!("备份失败：{e}"),
+            }
         })?;
-        let tmp = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let save = || -> std::io::Result<()> {
-            let mut f = fs::File::create_new(&tmp)?;
-            f.write_all(data.as_bytes())?;
-            f.sync_all()?;
-            drop(f);
-            fs::rename(&tmp, &self.path)
-        };
-        save().map_err(|e| match crate::lang::index() {
-            1 => format!("無法保存。{e}"),
-            2 => format!("Save failed. {e}"),
-            _ => format!("无法保存。{e}"),
+        vault::write_atomic(&self.path, &data, self.encrypted).map_err(|e| {
+            match crate::lang::index() {
+                1 => format!("無法保存。{e}"),
+                2 => format!("Save failed. {e}"),
+                _ => format!("无法保存。{e}"),
+            }
         })?;
         self.data = data;
         Ok(())
@@ -1003,12 +1025,20 @@ impl Panel {
                             &format!("{} {}", tr("立即更新"), info.tag),
                         );
                     }
-                    SendMessageW(
-                        self.filter,
-                        0x1501,
-                        0,
-                        wide(tr("搜索短语库")).as_ptr() as isize,
-                    );
+                    for (cid, hint) in [
+                        (3, "搜索短语库"),
+                        (21, "例如 =="),
+                        (22, "留空不限，支持 exe:进程"),
+                        (23, "如 工作 / 代码"),
+                        (24, "例如 keepass.exe, 1password.exe"),
+                    ] {
+                        SendMessageW(
+                            self.ctrl(cid),
+                            0x1501,
+                            0,
+                            wide(tr(hint)).as_ptr() as isize,
+                        );
+                    }
                     self.buttons();
                     self.stats();
                     self.refresh(rules);
@@ -1093,6 +1123,64 @@ impl Panel {
                         },
                         false,
                     );
+                }
+                78 => {
+                    self.prefs ^= 1 << 18;
+                    self.apply();
+                    self.save_ui()?;
+                    night::toast(
+                        self.win,
+                        if self.sensitive_guard() {
+                            crate::lang::tr("已启用敏感应用自动保护。")
+                        } else {
+                            crate::lang::tr("已关闭敏感应用自动保护。")
+                        },
+                        !self.sensitive_guard(),
+                    );
+                    return Ok(true);
+                }
+                119 => {
+                    let next = !self.encrypted;
+                    if next {
+                        let prompt = match crate::lang::index() {
+                            1 => "啟用本機加密保護（Windows DPAPI）後，Data/library.dat 與自動備份將僅限當前 Windows 帳戶解密。\r\n\r\n如需跨電腦遷移，請使用「匯出短語庫」產生通用備份。確定啟用嗎？",
+                            2 => "Enable local Windows DPAPI encryption? Data/library.dat and automatic backups will only be readable by your current Windows user account.\r\n\r\nUse 'Export library' for portable cross-PC backups. Continue?",
+                            _ => "启用本机加密保护（Windows DPAPI）后，Data/library.dat 与自动备份将仅限当前 Windows 账户解密。\r\n\r\n如需跨电脑迁移，请使用「导出短语库」生成通用备份。确定启用吗？",
+                        };
+                        if MessageBoxW(
+                            self.win,
+                            wide(prompt).as_ptr(),
+                            w!("QuickKeys"),
+                            MB_YESNO | MB_ICONQUESTION,
+                        ) != IDYES
+                        {
+                            return Ok(false);
+                        }
+                    }
+                    let prev = self.encrypted;
+                    self.encrypted = next;
+                    if let Err(e) = self.persist(self.data.clone()) {
+                        self.encrypted = prev;
+                        return Err(e);
+                    }
+                    night::toggle(self.ctrl(119), self.encrypted);
+                    night::toast(
+                        self.win,
+                        if self.encrypted {
+                            crate::lang::tr("已启用本机 DPAPI 加密保护。")
+                        } else {
+                            crate::lang::tr("已切换为便携明文存储。")
+                        },
+                        false,
+                    );
+                }
+                125 => {
+                    if self.prefs & (1 << 16) != 0 {
+                        night::theme(self.win, self.prefs);
+                    }
+                }
+                126 => {
+                    self.apply();
                 }
                 74 => {
                     let raw = query(self.ctrl(24));
@@ -1806,6 +1894,8 @@ impl Panel {
                 night::toggle(self.ctrl(cid), self.prefs & bit != 0);
             }
             night::toggle(self.ctrl(68), autostart_enabled());
+            night::toggle(self.ctrl(78), self.sensitive_guard());
+            night::toggle(self.ctrl(119), self.encrypted);
             night::scale(self.win, zoom, self.prefs & 8 != 0);
             night::theme(self.win, self.prefs);
             night::motion(self.prefs & 1 != 0);
@@ -1920,25 +2010,64 @@ impl Panel {
                 return Err(crate::lang::tr("请使用 .qkeys 文件").into());
             }
             if export {
+                if self.encrypted {
+                    let warn = match crate::lang::index() {
+                        1 => "當前短語庫已啟用本機加密，匯出的 .qkeys 檔案將以明文保存以便跨機遷移。繼續匯出嗎？",
+                        2 => "Your library is encrypted locally, but exported .qkeys files are saved in plaintext for portability. Continue?",
+                        _ => "当前短语库已启用本机加密，导出的 .qkeys 文件将以明文保存以便跨机迁移。继续导出吗？",
+                    };
+                    if MessageBoxW(
+                        self.win,
+                        wide(warn).as_ptr(),
+                        wide(crate::lang::tr("导出短语库")).as_ptr(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+                    ) != IDYES
+                    {
+                        return Ok(false);
+                    }
+                }
                 fs::write(path, &self.data).map_err(|e| e.to_string())?;
                 night::toast(self.win, crate::lang::tr("已导出已保存的短语库。"), false);
                 return Ok(false);
             }
-            let data = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let (data, _) = vault::read_text(&path)?;
             let next = parse(&data)?;
+            let open_count = next
+                .iter()
+                .filter(|r| matches!(r.action, Action::Open(_)))
+                .count();
+            let risky_count = next
+                .iter()
+                .filter(|r| matches!(&r.action, Action::Open(p) if trigger::is_risky_open_target(p)))
+                .count();
+            let security_note = if risky_count > 0 {
+                match crate::lang::index() {
+                    1 => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 條開啟檔案/網址規則（其中 {risky_count} 條指向可執行程式、腳本或外部協議）。請僅匯入完全信任的檔案。"),
+                    2 => format!("\r\n\r\nWarning: contains {open_count} open-file/URL rule(s), including {risky_count} executable/script/external target(s). Only restore trusted files."),
+                    _ => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 条打开文件/网址规则（其中 {risky_count} 条指向可执行程序、脚本或外部协议）。请仅恢复完全信任的文件。"),
+                }
+            } else if open_count > 0 {
+                match crate::lang::index() {
+                    1 => format!("\r\n\r\n提示：其中包含 {open_count} 條開啟檔案/網址規則，請僅恢復可信檔案。"),
+                    2 => format!("\r\n\r\nNote: includes {open_count} open-file/URL rule(s). Only restore trusted files."),
+                    _ => format!("\r\n\r\n提示：其中包含 {open_count} 条打开文件/网址规则，请仅恢复可信文件。"),
+                }
+            } else {
+                String::new()
+            };
             if MessageBoxW(
                 self.win,
                 wide(&match crate::lang::index() {
                     1 => format!(
-                        "恢復 {} 條規則將替換現有短語庫和未保存內容。只恢復可信文件。繼續嗎？",
+                        "恢復 {} 條規則將替換現有短語庫和未保存內容。繼續嗎？{security_note}",
                         next.len()
                     ),
                     2 => format!(
-                        "Restore {} rules? This replaces your library and unsaved edits. Only restore trusted files.",
+                        "Restore {} rules? This replaces your library and unsaved edits. Continue?{security_note}",
                         next.len()
                     ),
                     _ => format!(
-                        "恢复 {} 条规则将替换现有短语库和未保存内容。只恢复可信文件。继续吗？",
+                        "恢复 {} 条规则将替换现有短语库和未保存内容。继续吗？{security_note}",
                         next.len()
                     ),
                 })
@@ -1949,8 +2078,11 @@ impl Panel {
             {
                 return Ok(false);
             }
-            fs::write(self.path.with_extension("previous.qkeys"), &self.data)
-                .map_err(|e| e.to_string())?;
+            let pre_restore = self
+                .path
+                .with_file_name("Backups")
+                .join("before-restore.qkeys");
+            vault::write_backup(&pre_restore, &self.data, self.encrypted)?;
             self.persist(data)?;
             *rules = next;
             let (on, launcher, pause_key) = keys::settings_ext(&self.data);

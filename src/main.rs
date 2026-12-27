@@ -291,7 +291,7 @@ fn portable() -> Result<std::path::PathBuf, String> {
                     return Err(String::new());
                 }
                 if answer == IDYES {
-                    data = fs::read_to_string(&old).map_err(error)?;
+                    data = desktop::vault::read_text(&old)?.0;
                     parse(&data)?;
                     let ui = old.with_extension("ui");
                     if ui.is_file() {
@@ -307,6 +307,11 @@ fn portable() -> Result<std::path::PathBuf, String> {
 
 fn main() {
     #[cfg(windows)]
+    unsafe {
+        // Restrict DLL search order to System32 to prevent DLL hijacking in portable folders.
+        windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(0x0000_0800);
+    }
+    #[cfg(windows)]
     let path = match portable() {
         Ok(p) => p,
         Err(e) => {
@@ -318,6 +323,15 @@ fn main() {
     };
     #[cfg(not(windows))]
     let path = std::env::current_exe().unwrap().with_file_name("rules.txt");
+    #[cfg(windows)]
+    let (data, encrypted) = match desktop::vault::read_text(&path) {
+        Ok(v) => v,
+        Err(e) => {
+            report(&e);
+            return;
+        }
+    };
+    #[cfg(not(windows))]
     let data = match std::fs::read_to_string(&path) {
         Ok(v) => v,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => include_str!("../rules.txt").into(),
@@ -336,7 +350,7 @@ fn main() {
     #[cfg(windows)]
     {
         let minimized = std::env::args().any(|a| a == "--minimized");
-        desktop::run(rules, data, path, minimized);
+        desktop::run(rules, data, path, minimized, encrypted);
     }
     #[cfg(not(windows))]
     for i in search(&rules, &std::env::args().nth(1).unwrap_or_default()) {

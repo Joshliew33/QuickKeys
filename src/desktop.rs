@@ -13,7 +13,7 @@ use windows_sys::{
             GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
             MonitorFromWindow,
         },
-        System::SystemInformation::GetLocalTime,
+        System::{SystemInformation::GetLocalTime, Threading::CreateMutexW},
         UI::{Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
     core::w,
@@ -27,6 +27,7 @@ mod night;
 mod tray;
 mod typing;
 mod updater;
+pub(crate) mod vault;
 
 use windows_sys::Win32::UI::Shell::{NIM_ADD, NIM_DELETE, NIM_MODIFY};
 
@@ -136,6 +137,31 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) -> 
     unsafe {
         match &rule.action {
             Action::Open(path) => {
+                if rule.opts.flags & trigger::FLAG_CONFIRM == 0
+                    && trigger::is_risky_open_target(path)
+                {
+                    let prompt = match crate::lang::index() {
+                        1 => format!(
+                            "安全提示：即將啟動可執行程式、腳本或外部協議：\r\n\r\n{path}\r\n\r\n確定繼續執行嗎？"
+                        ),
+                        2 => format!(
+                            "Security check: this rule will launch an executable, script, or external target:\r\n\r\n{path}\r\n\r\nContinue?"
+                        ),
+                        _ => format!(
+                            "安全提示：即将启动可执行程序、脚本或外部协议：\r\n\r\n{path}\r\n\r\n确定继续执行吗？"
+                        ),
+                    };
+                    let answer = MessageBoxW(
+                        null_mut(),
+                        wide(&prompt).as_ptr(),
+                        w!("QuickKeys"),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST,
+                    );
+                    SetForegroundWindow(target);
+                    if answer != IDYES {
+                        return false;
+                    }
+                }
                 if ShellExecuteW(
                     null_mut(),
                     w!("open"),
@@ -213,7 +239,7 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) -> 
                     }
                     if let Some(prev) = prev_clip {
                         PENDING_CLIP.set(Some((prev, value.clone())));
-                        SetTimer(owner, 96, 220, None);
+                        SetTimer(owner, 96, 380, None);
                     }
                     typing::key(&mut events, VK_CONTROL, false);
                     typing::tap(&mut events, b'V' as u16);
@@ -386,14 +412,27 @@ fn update_popup_preview(win: HWND, list: HWND, hits: &[usize], rules: &[Rule], p
 
 pub(crate) mod ui;
 
-pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimized: bool) {
+pub fn run(
+    mut rules: Vec<Rule>,
+    data: String,
+    path: std::path::PathBuf,
+    minimized: bool,
+    encrypted: bool,
+) {
     unsafe {
         let nil = null_mut();
+        let mutex = CreateMutexW(null(), 0, w!("Local\\QuickKeys_SingleInstance_v1"));
+        let already_running = !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
         let existing = FindWindowW(w!("QuickKeysPanel"), null());
         let ui_saved = std::fs::read_to_string(path.with_extension("ui")).unwrap_or_default();
         crate::lang::select(crate::lang::saved(&ui_saved));
-        if !existing.is_null() {
-            tray::show(existing);
+        if already_running || !existing.is_null() {
+            if !existing.is_null() {
+                tray::show(existing);
+            }
+            if !mutex.is_null() {
+                CloseHandle(mutex);
+            }
             return;
         }
         let class = w!("QuickKeysSearch");
@@ -455,7 +494,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
         );
 
         let mut usage = load_usage(&path);
-        let mut panel = ui::Panel::new(data, path.clone(), &rules, minimized);
+        let mut panel = ui::Panel::new(data, path.clone(), &rules, minimized, encrypted);
         let owner = panel.win;
         ui::RESTART.store(
             RegisterWindowMessageW(w!("TaskbarCreated")),
@@ -511,7 +550,13 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                     }
                 }
             }
-            listener = Some(typing::listen(owner, rules, &p.excludes, on));
+            listener = Some(typing::listen(
+                owner,
+                rules,
+                &p.excludes,
+                p.sensitive_guard(),
+                on,
+            ));
             night::set_running(p.on);
             tray::icon(owner, p.on, NIM_MODIFY);
         };
@@ -884,5 +929,8 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
             }
         }
         tray::icon(owner, panel.on, NIM_DELETE);
+        if !mutex.is_null() {
+            CloseHandle(mutex);
+        }
     }
 }

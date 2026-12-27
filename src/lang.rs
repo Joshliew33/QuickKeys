@@ -24,6 +24,7 @@ pub fn tr(s: &'static str) -> &'static str {
         ],
         "窗口与输入" => ["窗口與輸入", "Window and input"],
         "窗口与系统" => ["窗口與系統", "Window and system"],
+        "窗口与安全" => ["窗口與安全", "Window, system & security"],
         "全局快捷键与排除应用" => [
             "全局快捷鍵與排除應用",
             "Global hotkeys & excluded apps",
@@ -67,6 +68,26 @@ pub fn tr(s: &'static str) -> &'static str {
         "正在应用更新" => ["正在應用更新", "Applying update"],
         "无法解析版本信息" => ["無法解析版本信息", "Cannot parse release info"],
         "未找到可下载的更新文件" => ["未找到可下載的更新文件", "No downloadable asset found"],
+        "发布文件地址或校验文件未通过安全校验" => [
+            "發布檔案地址或校驗檔案未通過安全校驗",
+            "Release URL or checksum failed security validation",
+        ],
+        "本机加密失败，请检查系统安全服务状态。" => [
+            "本機加密失敗，請檢查系統安全服務狀態。",
+            "Local encryption failed. Check Windows security services.",
+        ],
+        "无法解密短语库：该文件由其他 Windows 账户加密或已损坏。" => [
+            "無法解密短語庫：該檔案由其他 Windows 帳戶加密或已損壞。",
+            "Cannot decrypt library: encrypted by another Windows account or corrupted.",
+        ],
+        "解密后的短语库编码无效。" => [
+            "解密後的短語庫編碼無效。",
+            "Decrypted library contains invalid UTF-8.",
+        ],
+        "短语库文件不是有效的 UTF-8 编码。" => [
+            "短語庫檔案不是有效的 UTF-8 編碼。",
+            "Library file is not valid UTF-8.",
+        ],
         "点击录制搜索快捷键" => ["點擊錄製搜索快捷鍵", "Click to record"],
         "短语库" => ["短語庫", "Library"],
         "描述" => ["描述", "Description"],
@@ -103,6 +124,10 @@ pub fn tr(s: &'static str) -> &'static str {
         "极光青" => ["極光青", "Tide"],
         "晚霞粉" => ["晚霞粉", "Rose"],
         "清昼白" => ["清晝白", "Daylight"],
+        "曜石黑" => ["曜石黑", "Obsidian"],
+        "深海墨" => ["深海墨", "Midnight"],
+        "暮霭金" => ["暮靄金", "Velvet"],
+        "云瓷白" => ["雲瓷白", "Porcelain"],
         "返回" => ["返回", "Back"],
         "重置" => ["重置", "Std"],
         "编辑" => ["編輯", "Edit"],
@@ -118,6 +143,24 @@ pub fn tr(s: &'static str) -> &'static str {
         "跟随系统深浅色" => ["跟隨系統深淺色", "Follow system theme"],
         "启动时收起到托盘" => ["啓動時收起到托盤", "Start minimized to tray"],
         "开机自启动" => ["開機自啓動", "Launch at startup"],
+        "敏感应用自动保护" => ["敏感應用自動保護", "Auto-guard password apps"],
+        "本机加密短语库 (DPAPI)" => ["本機加密短語庫 (DPAPI)", "Encrypt library (DPAPI)"],
+        "已启用敏感应用自动保护。" => [
+            "已啓用敏感應用自動保護。",
+            "Sensitive app protection enabled.",
+        ],
+        "已关闭敏感应用自动保护。" => [
+            "已關閉敏感應用自動保護。",
+            "Sensitive app protection disabled.",
+        ],
+        "已启用本机 DPAPI 加密保护。" => [
+            "已啓用本機 DPAPI 加密保護。",
+            "Local DPAPI encryption enabled.",
+        ],
+        "已切换为便携明文存储。" => [
+            "已切換爲便攜明文存儲。",
+            "Switched to portable plaintext storage.",
+        ],
         "无法修改开机自启动设置" => [
             "無法修改開機自啓動設置",
             "Cannot update startup setting.",
@@ -366,7 +409,8 @@ fn languages() {
     assert_eq!(tr("设置"), "設置");
     select(2);
     assert_eq!(tr("设置"), "Setup");
-    assert_eq!(tr("清昼白"), "Daylight");
+    assert_eq!(tr("云瓷白"), "Porcelain");
+    assert_eq!(tr("曜石黑"), "Obsidian");
     select(0);
     assert_eq!(tr("设置"), "设置");
 }

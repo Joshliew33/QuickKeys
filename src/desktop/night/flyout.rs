@@ -27,8 +27,8 @@ thread_local! {
 impl Menu {
     fn draw(&self, canvas: Canvas) {
         let c = colors();
-        let bg = c.rail;
-        let border = blend(c.line, c.accent, 0.35);
+        let bg = c.card;
+        let border = blend(c.line, c.accent, if c.light { 0.2 } else { 0.3 });
         canvas.solid([0, 0, self.width, self.height], bg);
         canvas.aa_rect(
             [0, 0, self.width, self.height],
@@ -37,10 +37,13 @@ impl Menu {
             border,
             px(10) as f32,
         );
-        canvas.text(
+        if !c.light && self.width > px(24) {
+            canvas.solid([px(10), 1, self.width - px(20), 1], blend(bg, c.glow, 0.55));
+        }
+        canvas.text_semi(
             &self.heading,
-            [px(16), px(6), self.width - px(32), px(28)],
-            c.accent,
+            [px(16), px(7), self.width - px(32), px(26)],
+            c.muted,
             12,
             false,
         );

@@ -85,23 +85,52 @@ pub fn is_newer(latest_tag: &str, current: &str) -> bool {
     }
 }
 
+pub fn is_trusted_release_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    if rest.is_empty()
+        || rest
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';'))
+    {
+        return false;
+    }
+    let Some(slash) = rest.find('/') else {
+        return false;
+    };
+    let host = rest[..slash].to_ascii_lowercase();
+    let path = &rest[slash..];
+    if host.contains('@') {
+        return false;
+    }
+    match host.as_str() {
+        "github.com" => path.starts_with("/Joshliew33/QuickKeys/releases/"),
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => {
+            path.len() > 1
+        }
+        _ => false,
+    }
+}
+
 pub fn check_async(owner: HWND) {
     if BUSY.replace(true) {
         return;
     }
     let owner_addr = owner as usize;
     std::thread::spawn(move || {
-        let script = format!(
-            "$ErrorActionPreference='Stop'; \
-             [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
-             $h=@{{'User-Agent'='QuickKeys/{VERSION}';'Accept'='application/vnd.github+json'}}; \
-             $r=Invoke-RestMethod -Uri '{RELEASES_API}' -Headers $h -TimeoutSec 15; \
-             $exe=($r.assets | Where-Object {{ $_.name -eq 'QuickKeys.exe' }} | Select-Object -First 1).browser_download_url; \
-             $sha=($r.assets | Where-Object {{ $_.name -eq 'SHA256SUMS.txt' }} | Select-Object -First 1).browser_download_url; \
-             Write-Output \"$($r.tag_name)`t$exe`t$sha`t$($r.html_url)\""
-        );
+        const SCRIPT: &str = "\
+            $ErrorActionPreference='Stop'; \
+            [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+            $h=@{'User-Agent'=$env:QK_UA;'Accept'='application/vnd.github+json'}; \
+            $r=Invoke-RestMethod -Uri $env:QK_API -Headers $h -TimeoutSec 15; \
+            $exe=($r.assets | Where-Object { $_.name -eq 'QuickKeys.exe' } | Select-Object -First 1).browser_download_url; \
+            $sha=($r.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1).browser_download_url; \
+            Write-Output \"$($r.tag_name)`t$exe`t$sha\"";
         let result = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+            .env("QK_API", RELEASES_API)
+            .env("QK_UA", format!("QuickKeys/{VERSION}"))
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         let ev = match result {
@@ -114,11 +143,17 @@ pub fn check_async(owner: HWND) {
                 if tag.is_empty() {
                     UpdateEvent::CheckFailed(crate::lang::tr("无法解析版本信息").to_owned())
                 } else if is_newer(&tag, VERSION) {
-                    UpdateEvent::Available(ReleaseInfo {
-                        tag,
-                        exe_url,
-                        sha_url,
-                    })
+                    if !is_trusted_release_url(&exe_url) || !is_trusted_release_url(&sha_url) {
+                        UpdateEvent::CheckFailed(
+                            crate::lang::tr("发布文件地址或校验文件未通过安全校验").to_owned(),
+                        )
+                    } else {
+                        UpdateEvent::Available(ReleaseInfo {
+                            tag,
+                            exe_url,
+                            sha_url,
+                        })
+                    }
                 } else {
                     UpdateEvent::UpToDate(tag)
                 }
@@ -153,35 +188,37 @@ pub fn download_async(owner: HWND, info: ReleaseInfo) {
                 return;
             }
         };
-        if info.exe_url.is_empty() || !info.exe_url.starts_with("https://") {
+        if !is_trusted_release_url(&info.exe_url) || !is_trusted_release_url(&info.sha_url) {
             push_event(
                 owner_addr as HWND,
-                UpdateEvent::InstallFailed(crate::lang::tr("未找到可下载的更新文件").to_owned()),
+                UpdateEvent::InstallFailed(
+                    crate::lang::tr("发布文件地址或校验文件未通过安全校验").to_owned(),
+                ),
             );
             return;
         }
         let stage_path = exe_path.with_file_name("QuickKeys.update.exe");
-        let stage_str = stage_path.to_string_lossy().replace('\'', "''");
-        let exe_url = info.exe_url.replace('\'', "''");
-        let sha_url = info.sha_url.replace('\'', "''");
-        let script = format!(
-            "$ErrorActionPreference='Stop'; \
-             [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
-             $dst='{stage_str}'; \
-             Invoke-WebRequest -Uri '{exe_url}' -OutFile $dst -TimeoutSec 60; \
-             if ('{sha_url}' -ne '') {{ \
-               $sums=(Invoke-WebRequest -Uri '{sha_url}' -TimeoutSec 20).Content; \
-               $line=($sums -split \"`r?`n\" | Where-Object {{ $_ -match '\\bQuickKeys\\.exe$' }} | Select-Object -First 1); \
-               if ($line) {{ \
-                 $expected=($line.Trim() -split '\\s+')[0].ToLowerInvariant(); \
-                 $actual=(Get-FileHash -Path $dst -Algorithm SHA256).Hash.ToLowerInvariant(); \
-                 if ($actual -ne $expected) {{ Remove-Item -Force $dst -ErrorAction SilentlyContinue; throw 'SHA-256 verification failed'; }} \
-               }} \
-             }} \
-             Write-Output 'OK'"
-        );
+        const SCRIPT: &str = "\
+            $ErrorActionPreference='Stop'; \
+            [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+            $dst=$env:QK_DST; \
+            $h=@{'User-Agent'=$env:QK_UA}; \
+            Invoke-WebRequest -UseBasicParsing -Uri $env:QK_EXE_URL -Headers $h -OutFile $dst -TimeoutSec 60; \
+            $sums=(Invoke-WebRequest -UseBasicParsing -Uri $env:QK_SHA_URL -Headers $h -TimeoutSec 20).Content; \
+            if ($sums -is [byte[]]) { $sums=[Text.Encoding]::UTF8.GetString($sums) }; \
+            $line=($sums -split \"`r?`n\" | Where-Object { $_ -match '(^|\\s)QuickKeys\\.exe$' } | Select-Object -First 1); \
+            if (-not $line) { Remove-Item -Force -LiteralPath $dst -ErrorAction SilentlyContinue; throw 'Missing SHA-256 entry for QuickKeys.exe'; } \
+            $expected=($line.Trim() -split '\\s+')[0].ToLowerInvariant(); \
+            if ($expected -notmatch '^[0-9a-f]{64}$') { Remove-Item -Force -LiteralPath $dst -ErrorAction SilentlyContinue; throw 'Invalid SHA-256 format'; } \
+            $actual=(Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant(); \
+            if ($actual -ne $expected) { Remove-Item -Force -LiteralPath $dst -ErrorAction SilentlyContinue; throw 'SHA-256 verification failed'; } \
+            Write-Output 'OK'";
         let result = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+            .env("QK_DST", &stage_path)
+            .env("QK_EXE_URL", &info.exe_url)
+            .env("QK_SHA_URL", &info.sha_url)
+            .env("QK_UA", format!("QuickKeys/{VERSION}"))
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         let ev = match result {
@@ -211,26 +248,28 @@ pub fn download_async(owner: HWND, info: ReleaseInfo) {
 
 pub fn launch_self_replace(stage_path: &Path) -> Result<(), String> {
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bat = std::env::temp_dir().join(format!("quickkeys_update_{}.cmd", std::process::id()));
-    let cur_s = current.to_string_lossy();
-    let stg_s = stage_path.to_string_lossy();
-    let script = format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"CUR={cur_s}\"\r\n\
-         set \"STG={stg_s}\"\r\n\
-         for /L %%i in (1,1,20) do (\r\n\
-           move /Y \"%STG%\" \"%CUR%\" >nul 2>nul && goto done\r\n\
-           ping 127.0.0.1 -n 2 >nul\r\n\
-         )\r\n\
-         exit /b 1\r\n\
-         :done\r\n\
-         start \"\" \"%CUR%\"\r\n\
-         del /F /Q \"%~f0\" >nul 2>nul\r\n"
-    );
-    std::fs::write(&bat, script).map_err(|e| e.to_string())?;
-    Command::new("cmd.exe")
-        .args(["/C", &bat.to_string_lossy()])
+    const SCRIPT: &str = "\
+        $ErrorActionPreference='SilentlyContinue'; \
+        $parentId=[int]$env:QK_PID; \
+        for ($i=0; $i -lt 30; $i++) { \
+          if (-not (Get-Process -Id $parentId -ErrorAction SilentlyContinue)) { break } \
+          Start-Sleep -Milliseconds 250; \
+        } \
+        for ($i=0; $i -lt 20; $i++) { \
+          try { \
+            Move-Item -LiteralPath $env:QK_STG -Destination $env:QK_CUR -Force -ErrorAction Stop; \
+            Start-Process -FilePath $env:QK_CUR; \
+            exit 0; \
+          } catch { \
+            Start-Sleep -Milliseconds 300; \
+          } \
+        } \
+        exit 1";
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("QK_CUR", &current)
+        .env("QK_STG", stage_path)
+        .env("QK_PID", std::process::id().to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -247,5 +286,28 @@ mod tests {
         assert!(is_newer("v1.10.0", "1.2.9"));
         assert!(!is_newer("v1.0.0", "1.0.0"));
         assert!(!is_newer("v0.9.9", "1.0.0"));
+    }
+
+    #[test]
+    fn trusted_release_urls() {
+        assert!(is_trusted_release_url(
+            "https://github.com/Joshliew33/QuickKeys/releases/download/v1.0.0/QuickKeys.exe"
+        ));
+        assert!(is_trusted_release_url(
+            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/QuickKeys.exe"
+        ));
+        assert!(!is_trusted_release_url(
+            "http://github.com/Joshliew33/QuickKeys/releases/download/v1.0.0/QuickKeys.exe"
+        ));
+        assert!(!is_trusted_release_url(
+            "https://github.com/other/repo/releases/download/v1.0.0/QuickKeys.exe"
+        ));
+        assert!(!is_trusted_release_url(
+            "https://evil.example.com/QuickKeys.exe"
+        ));
+        assert!(!is_trusted_release_url(
+            "https://github.com@evil.example.com/Joshliew33/QuickKeys/releases/QuickKeys.exe"
+        ));
+        assert!(!is_trusted_release_url(""));
     }
 }

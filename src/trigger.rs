@@ -156,6 +156,59 @@ fn match_single(pattern: &str, title_low: &str, proc_low: &str, proc_stem: &str)
 }
 
 #[cfg(any(windows, test))]
+pub const BUILTIN_SENSITIVE_APPS: &[&str] = &[
+    "keepass.exe",
+    "keepassxc.exe",
+    "1password.exe",
+    "bitwarden.exe",
+    "enpass.exe",
+    "roboform.exe",
+    "lastpass.exe",
+    "dashlane.exe",
+    "credentialuibroker.exe",
+    "consent.exe",
+    "logonui.exe",
+];
+
+#[cfg(any(windows, test))]
+pub fn is_sensitive_app(process: &str) -> bool {
+    let p = process.trim().to_ascii_lowercase();
+    !p.is_empty() && BUILTIN_SENSITIVE_APPS.iter().any(|&app| app == p)
+}
+
+#[cfg(any(windows, test))]
+pub fn is_risky_open_target(target: &str) -> bool {
+    let s = target.trim().trim_matches(['"', '\'']).trim();
+    if s.is_empty() {
+        return false;
+    }
+    if s.starts_with("\\\\") || s.starts_with("//") {
+        return true;
+    }
+    if let Some(colon) = s.find(':') {
+        let prefix = &s[..colon];
+        let is_drive = colon == 1 && prefix.as_bytes()[0].is_ascii_alphabetic();
+        if !is_drive
+            && colon >= 2
+            && !prefix.contains(['\\', '/'])
+            && prefix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
+            let scheme = prefix.to_ascii_lowercase();
+            return !matches!(scheme.as_str(), "http" | "https" | "mailto");
+        }
+    }
+    let lower = s.to_ascii_lowercase();
+    const RISKY_EXTS: &[&str] = &[
+        ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+        ".wsh", ".hta", ".scr", ".pif", ".com", ".msi", ".msp", ".reg", ".lnk", ".cpl", ".msc",
+        ".jar", ".py", ".dll", ".ocx", ".inf",
+    ];
+    RISKY_EXTS.iter().any(|ext| lower.ends_with(ext))
+}
+
+#[cfg(any(windows, test))]
 pub fn is_excluded(process: &str, title: &str, excludes: &[String]) -> bool {
     if excludes.is_empty() {
         return false;
@@ -369,5 +422,23 @@ mod tests {
         assert_eq!(m.feed(&o, b'x', false), None);
         m.backspace();
         assert_eq!(m.feed(&o, b'i', false), Some((2, false)));
+    }
+
+    #[test]
+    fn sensitive_and_risky_targets() {
+        assert!(is_sensitive_app("KeePassXC.exe"));
+        assert!(is_sensitive_app("1password.exe"));
+        assert!(is_sensitive_app("CredentialUIBroker.exe"));
+        assert!(!is_sensitive_app("notepad.exe"));
+
+        assert!(!is_risky_open_target("https://example.com/docs"));
+        assert!(!is_risky_open_target("mailto:test@example.com"));
+        assert!(!is_risky_open_target(r"C:\Users\demo\notes.txt"));
+        assert!(is_risky_open_target(r"\\fileserver\share\run.txt"));
+        assert!(is_risky_open_target("ms-msdt:/id PCWDiagnostic"));
+        assert!(is_risky_open_target("javascript:alert(1)"));
+        assert!(is_risky_open_target(r"C:\Tools\setup.bat"));
+        assert!(is_risky_open_target("calc.exe"));
+        assert!(is_risky_open_target(r#""C:\Scripts\deploy.ps1""#));
     }
 }

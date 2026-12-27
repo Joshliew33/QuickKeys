@@ -61,15 +61,15 @@ impl Scene {
             for (i, id) in theme_ids.into_iter().enumerate() {
                 let col = (i % 2) as i32;
                 let row = (i / 2) as i32;
-                self.put(id, x + col * step, 108 + row * 94, step - 10, 84);
+                self.put(id, x + col * step, 108 + row * 102, step - 10, 92);
             }
-            y = 308;
+            y = 324;
         } else {
             let step = (w + 10) / 4;
             for (i, id) in theme_ids.into_iter().enumerate() {
-                self.put(id, x + step * i as i32, 108, step - 10, 104);
+                self.put(id, x + step * i as i32, 108, step - 10, 114);
             }
-            y = 232;
+            y = 242;
         }
 
         self.text(crate::lang::tr("语言 / Language"), x, y, w, 16);
@@ -97,11 +97,11 @@ impl Scene {
         self.put(87, left + 180, top, 42, 38);
         y += h + 20;
 
-        self.text(crate::lang::tr("窗口与系统"), x, y, w, 17);
+        self.text(crate::lang::tr("窗口与安全"), x, y, w, 17);
         y += 34;
-        let toggles = [52, 53, 54, 55, 56, 58, 66, 67, 68, 57];
+        let toggles = [52, 53, 54, 55, 56, 58, 66, 67, 68, 78, 119, 57];
         let cols = if small { 1 } else { 2 };
-        let rows = toggles.len() as i32 / cols;
+        let rows = (toggles.len() as i32 + cols - 1) / cols;
         self.cards.push([x, y, w, rows * 44 + 16]);
         for (i, id) in toggles.into_iter().enumerate() {
             let i = i as i32;
@@ -419,7 +419,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            for id in [79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74, 25, 48, 49] {
+            for id in [78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74, 25, 48, 49, 119] {
                 assert!(prefs.nodes.iter().any(|e| e.0 == id));
             }
             let preview = scene(

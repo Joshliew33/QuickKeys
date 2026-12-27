@@ -9,6 +9,7 @@ struct State {
     window: usize,
     owner: usize,
     boundary: bool,
+    guard_sensitive: bool,
     excludes: Vec<String>,
     entries: Vec<(usize, trigger::Options, trigger::Matcher)>,
 }
@@ -57,9 +58,16 @@ pub fn process_name(hwnd: HWND) -> String {
     }
 }
 
-pub fn listen(owner: HWND, rules: &[Rule], excludes: &[String], on: bool) -> Listener {
+pub fn listen(
+    owner: HWND,
+    rules: &[Rule],
+    excludes: &[String],
+    guard_sensitive: bool,
+    on: bool,
+) -> Listener {
     let mut s = State {
         owner: owner as usize,
+        guard_sensitive,
         excludes: excludes.to_vec(),
         ..Default::default()
     };
@@ -94,6 +102,9 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
             let ev = &*(l as *const KBDLLHOOKSTRUCT);
             if ev.flags & LLKHF_INJECTED == 0 && !matches!(ev.vkCode, 16 | 160 | 161) {
                 let h = GetForegroundWindow();
+                if h.is_null() {
+                    return CallNextHookEx(null_mut(), code, w, l);
+                }
                 let plain = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
                     .iter()
                     .all(|k| GetAsyncKeyState(*k as i32) >= 0);
@@ -156,11 +167,13 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                     let mut found = None;
                     for (i, o, m) in &mut st.entries {
                         if let Some((erase, keep)) = m.feed(o, c, boundary) {
-                            let need_ctx = !o.window.is_empty() || !st.excludes.is_empty();
+                            let need_ctx =
+                                !o.window.is_empty() || !st.excludes.is_empty() || st.guard_sensitive;
                             let allowed = if need_ctx {
                                 let (title, proc) =
                                     cached_ctx.get_or_insert_with(|| (query(h), process_name(h)));
-                                !trigger::is_excluded(proc, title, &st.excludes)
+                                !(st.guard_sensitive && trigger::is_sensitive_app(proc))
+                                    && !trigger::is_excluded(proc, title, &st.excludes)
                                     && o.matches_context(title, proc)
                             } else {
                                 true
@@ -260,10 +273,12 @@ pub fn clipboard(owner: HWND, value: &str) -> bool {
                 std::ptr::copy_nonoverlapping(buf.as_ptr(), p as *mut u16, buf.len());
                 GlobalUnlock(mem);
                 let ok = EmptyClipboard() != 0 && !SetClipboardData(13, mem).is_null();
-                CloseClipboard();
-                if !ok {
+                if ok {
+                    mark_clipboard_private();
+                } else {
                     GlobalFree(mem);
                 }
+                CloseClipboard();
                 return ok;
             }
             if attempt < 2 {
@@ -271,5 +286,31 @@ pub fn clipboard(owner: HWND, value: &str) -> bool {
             }
         }
         false
+    }
+}
+
+unsafe fn mark_clipboard_private() {
+    unsafe {
+        for name in [
+            w!("ExcludeClipboardContentFromMonitorProcessing"),
+            w!("CanIncludeInClipboardHistory"),
+        ] {
+            let fmt = RegisterClipboardFormatW(name);
+            if fmt != 0 {
+                let mem = GlobalAlloc(GMEM_MOVEABLE, 4);
+                if !mem.is_null() {
+                    let p = GlobalLock(mem);
+                    if !p.is_null() {
+                        std::ptr::write_bytes(p, 0, 4);
+                        GlobalUnlock(mem);
+                        if SetClipboardData(fmt, mem).is_null() {
+                            GlobalFree(mem);
+                        }
+                    } else {
+                        GlobalFree(mem);
+                    }
+                }
+            }
+        }
     }
 }
