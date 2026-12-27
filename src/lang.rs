@@ -384,6 +384,14 @@ pub fn tr(s: &'static str) -> &'static str {
         "没有可用规则" => ["沒有可用規則", "No rules available."],
         "规则已变化" => ["規則已變化", "Rules changed."],
         "请选择要删除的规则" => ["請選擇要刪除的規則", "Select a rule to delete."],
+        "短语库文件过大，已取消读取。" => [
+            "短語庫檔案過大，已取消讀取。",
+            "Library file is too large to load.",
+        ],
+        "目标路径包含非法控制字符，已阻止打开。" => [
+            "目標路徑包含非法控制字元，已阻止打開。",
+            "Target path contains invalid control characters and was blocked.",
+        ],
         _ => return s,
     };
     match index() {

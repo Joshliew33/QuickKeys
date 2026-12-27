@@ -38,7 +38,8 @@ thread_local! {
 
 fn load_usage(path: &Path) -> HashMap<String, u32> {
     let mut map = HashMap::new();
-    let Ok(raw) = std::fs::read_to_string(path.with_file_name("usage.dat")) else {
+    let usage_path = path.with_file_name("usage.dat");
+    let Ok((raw, _)) = vault::read_text(&usage_path) else {
         return map;
     };
     for line in raw.lines() {
@@ -51,14 +52,14 @@ fn load_usage(path: &Path) -> HashMap<String, u32> {
     map
 }
 
-fn save_usage(path: &Path, usage: &HashMap<String, u32>) {
+fn save_usage(path: &Path, usage: &HashMap<String, u32>, encrypted: bool) {
     let mut out = String::new();
     for (name, count) in usage {
         if *count > 0 {
             out.push_str(&format!("{count}\t{name}\r\n"));
         }
     }
-    let _ = std::fs::write(path.with_file_name("usage.dat"), out);
+    let _ = vault::write_atomic(&path.with_file_name("usage.dat"), &out, encrypted);
 }
 
 fn render_full(text: &str, raw: bool, owner: HWND) -> (String, Option<usize>) {
@@ -109,10 +110,24 @@ fn send_cursor_back(back: usize) {
     }
 }
 
-fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) -> bool {
+fn execute(
+    rule: &Rule,
+    target: HWND,
+    owner: HWND,
+    erase: usize,
+    suffix: u8,
+    guard_sensitive: bool,
+    excludes: &[String],
+) -> bool {
     let title = query(target);
     let proc_name = typing::process_name(target);
     if !rule.enabled || !rule.opts.matches_context(&title, &proc_name) {
+        return false;
+    }
+    if matches!(rule.action, Action::Text(_))
+        && ((guard_sensitive && trigger::is_sensitive_app(&proc_name))
+            || trigger::is_excluded(&proc_name, &title, excludes))
+    {
         return false;
     }
     if rule.opts.flags & trigger::FLAG_CONFIRM != 0 {
@@ -137,6 +152,13 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) -> 
     unsafe {
         match &rule.action {
             Action::Open(path) => {
+                if path.chars().any(char::is_control) {
+                    ui::alert(
+                        null_mut(),
+                        crate::lang::tr("目标路径包含非法控制字符，已阻止打开。"),
+                    );
+                    return false;
+                }
                 if rule.opts.flags & trigger::FLAG_CONFIRM == 0
                     && trigger::is_risky_open_target(path)
                 {
@@ -744,10 +766,18 @@ pub fn run(
                     && panel.capture == 0
                     && h == GetForegroundWindow()
                     && let Some(r) = rules.get(msg.wParam >> 16)
-                    && execute(r, h, owner, (msg.wParam >> 8) & 255, msg.wParam as u8)
+                    && execute(
+                        r,
+                        h,
+                        owner,
+                        (msg.wParam >> 8) & 255,
+                        msg.wParam as u8,
+                        panel.sensitive_guard(),
+                        &panel.excludes,
+                    )
                 {
                     *usage.entry(r.name.clone()).or_insert(0) += 1;
-                    save_usage(&path, &usage);
+                    save_usage(&path, &usage, panel.encrypted);
                 }
                 continue;
             }
@@ -915,9 +945,17 @@ pub fn run(
             }
             if let Some(i) = chosen {
                 if target != panel.win || matches!(rules[i].action, Action::Open(_)) {
-                    if execute(&rules[i], target, owner, 0, 0) {
+                    if execute(
+                        &rules[i],
+                        target,
+                        owner,
+                        0,
+                        0,
+                        panel.sensitive_guard(),
+                        &panel.excludes,
+                    ) {
                         *usage.entry(rules[i].name.clone()).or_insert(0) += 1;
-                        save_usage(&path, &usage);
+                        save_usage(&path, &usage, panel.encrypted);
                     }
                 } else {
                     night::toast(

@@ -51,7 +51,12 @@ fn set_autostart(enable: bool) -> Result<(), String> {
         }
         let res = if enable {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let cmd = format!("\"{}\" --minimized", exe.display());
+            let exe_str = exe.to_string_lossy();
+            if exe_str.contains('"') || exe_str.chars().any(char::is_control) {
+                RegCloseKey(key);
+                return Err(crate::lang::tr("无法修改开机自启动设置").into());
+            }
+            let cmd = format!("\"{exe_str}\" --minimized");
             let buf = wide(&cmd);
             RegSetValueExW(
                 key,
@@ -1163,6 +1168,19 @@ impl Panel {
                         self.encrypted = prev;
                         return Err(e);
                     }
+                    // Keep auxiliary backup and usage files in sync with encryption mode
+                    // so enabling DPAPI leaves no stale plaintext copies behind.
+                    vault::sync_backup_encryption(
+                        &self
+                            .path
+                            .with_file_name("Backups")
+                            .join("before-restore.qkeys"),
+                        self.encrypted,
+                    );
+                    vault::sync_backup_encryption(
+                        &self.path.with_file_name("usage.dat"),
+                        self.encrypted,
+                    );
                     night::toggle(self.ctrl(119), self.encrypted);
                     night::toast(
                         self.win,
@@ -1828,13 +1846,13 @@ impl Panel {
                         true,
                     );
                 }
-                updater::UpdateEvent::ReadyToApply(stage, tag) => {
+                updater::UpdateEvent::ReadyToApply(stage, tag, sha256) => {
                     if !self.discard() {
                         let _ = std::fs::remove_file(&stage);
                         return;
                     }
                     let _ = self.save_ui();
-                    match updater::launch_self_replace(&stage) {
+                    match updater::launch_self_replace(&stage, &sha256) {
                         Ok(()) => {
                             night::toast(
                                 self.win,
@@ -2036,15 +2054,33 @@ impl Panel {
                 .iter()
                 .filter(|r| matches!(r.action, Action::Open(_)))
                 .count();
-            let risky_count = next
+            let risky_targets: Vec<String> = next
                 .iter()
-                .filter(|r| matches!(&r.action, Action::Open(p) if trigger::is_risky_open_target(p)))
-                .count();
+                .filter_map(|r| match &r.action {
+                    Action::Open(p) if trigger::is_risky_open_target(p) => {
+                        Some(p.chars().take(80).collect::<String>())
+                    }
+                    _ => None,
+                })
+                .collect();
+            let risky_count = risky_targets.len();
+            let sample_lines = if risky_targets.is_empty() {
+                String::new()
+            } else {
+                let mut lines = String::from("\r\n");
+                for t in risky_targets.iter().take(3) {
+                    lines.push_str(&format!("  • {t}\r\n"));
+                }
+                if risky_targets.len() > 3 {
+                    lines.push_str("  • …");
+                }
+                lines
+            };
             let security_note = if risky_count > 0 {
                 match crate::lang::index() {
-                    1 => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 條開啟檔案/網址規則（其中 {risky_count} 條指向可執行程式、腳本或外部協議）。請僅匯入完全信任的檔案。"),
-                    2 => format!("\r\n\r\nWarning: contains {open_count} open-file/URL rule(s), including {risky_count} executable/script/external target(s). Only restore trusted files."),
-                    _ => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 条打开文件/网址规则（其中 {risky_count} 条指向可执行程序、脚本或外部协议）。请仅恢复完全信任的文件。"),
+                    1 => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 條開啟檔案/網址規則（其中 {risky_count} 條指向可執行程式、腳本或外部協議）：{sample_lines}\r\n請僅匯入完全信任的檔案。"),
+                    2 => format!("\r\n\r\nWarning: contains {open_count} open-file/URL rule(s), including {risky_count} executable/script/external target(s):{sample_lines}\r\nOnly restore trusted files."),
+                    _ => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 条打开文件/网址规则（其中 {risky_count} 条指向可执行程序、脚本或外部协议）：{sample_lines}\r\n请仅恢复完全信任的文件。"),
                 }
             } else if open_count > 0 {
                 match crate::lang::index() {
