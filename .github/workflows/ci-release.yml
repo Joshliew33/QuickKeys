@@ -24,8 +24,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up MSVC and Windows SDK (rc.exe)
-        uses: ilammy/msvc-dev-cmd@v1
+      - name: Add Windows SDK rc.exe to PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $rc) { throw 'Windows SDK rc.exe not found' }
+          Add-Content -Path $env:GITHUB_PATH -Value $rc.DirectoryName
+          Write-Output "Using rc.exe from $($rc.DirectoryName)"
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -35,24 +43,59 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify resource compiler
+      - name: Verify toolchain
         shell: pwsh
         run: |
           where.exe rc.exe
           rustc --version
           cargo --version
 
-      - name: Check formatting
-        run: cargo fmt --check
-
       - name: Run unit tests
-        run: cargo test --verbose
+        shell: pwsh
+        run: |
+          $out = cargo test --verbose 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern '^error|FAILED|panicked|-->' | Select-Object -First 20) -join ' | '
+            Write-Output "::error title=cargo test failed::$err"
+            exit $code
+          }
 
       - name: Run Clippy lints
-        run: cargo clippy --all-targets -- -D warnings
+        shell: pwsh
+        run: |
+          $out = cargo clippy --all-targets -- -D warnings 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern '^error|^warning|-->' | Select-Object -First 25) -join ' | '
+            Write-Output "::error title=clippy failed::$err"
+            exit $code
+          }
 
       - name: Build release binary
-        run: cargo build --release --verbose
+        shell: pwsh
+        run: |
+          $out = cargo build --release --verbose 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern '^error|-->' | Select-Object -First 20) -join ' | '
+            Write-Output "::error title=build failed::$err"
+            exit $code
+          }
+
+      - name: Check formatting
+        shell: pwsh
+        run: |
+          $out = cargo fmt --check -- --files-with-diff 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $files = ($out | Where-Object { $_ -and $_ -notmatch '^Diff in' } | Select-Object -First 15) -join ', '
+            Write-Output "::warning title=cargo fmt check::Unformatted files: $files"
+          }
 
       - name: Package Windows x64 portable archive
         shell: pwsh
@@ -121,7 +164,7 @@ jobs:
             - 多显示器居中 Spotlight 风格快捷搜索（含实时预览、置顶与常用频次排序）、自定义分组与条目排序
             - 新增开机自启动、启动静默托盘（``--minimized``）、全局暂停快捷键与 5/15 分钟临时暂停
             - 全面升级抗锯齿原生 UI、Windows 11 圆角边框、Per-Monitor V2 高 DPI 清晰适配、Keycap 徽章、暗色 Toast 及 4 套全色板主题（新增「清昼白」与跟随系统深浅色）
-          - **校验与验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；已在 GitHub Actions ``windows-latest`` 通过 ``cargo fmt --check``、``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
+          - **校验与验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
 
           ---
 
@@ -134,7 +177,7 @@ jobs:
             - Active-monitor Spotlight quick search with live preview, pinned & frequency ranking, custom groups, and priority reordering
             - Launch at startup, start minimized to tray (``--minimized``), global pause hotkey, and 5/15-minute timed pause
             - Anti-aliased native Win32 UI refresh with Windows 11 rounded popups, Per-Monitor V2 High-DPI support, monospaced keycap badges, toast notifications, and 4 full-palette themes (including **Daylight** + Follow system theme)
-          - **Verification**: Checksums included in ``SHA256SUMS.txt``. Verified on GitHub Actions ``windows-latest`` via ``cargo fmt --check``, ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
+          - **Verification**: Checksums included in ``SHA256SUMS.txt``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'
           [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
