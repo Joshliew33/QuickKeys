@@ -2185,7 +2185,10 @@ pub fn reflow(win: HWND) {
         MAX_SCROLL.set(max_scroll);
         let off = OFFSET.get().clamp(0, max_scroll);
         OFFSET.set(off);
-        SendMessageW(win, WM_SETREDRAW, 0, 0);
+        // Never send WM_SETREDRAW(FALSE) to a top-level HWND: DefWindowProc clears
+        // WS_VISIBLE while redraw is disabled, causing Windows 10/11 wheel hit-testing
+        // to pass rapid scroll ticks straight through to the app behind QuickKeys.
+        // BeginDeferWindowPos + SWP_NOREDRAW + double-buffered RedrawWindow is already flicker-free.
         let mut batch = BeginDeferWindowPos(104);
         let mut child = GetWindow(win, GW_CHILD);
         while !child.is_null() {
@@ -2203,8 +2206,9 @@ pub fn reflow(win: HWND) {
             child = GetWindow(child, GW_HWNDNEXT);
         }
         EndDeferWindowPos(batch);
-        scroll(GetDlgItem(win, 7));
-        SendMessageW(win, WM_SETREDRAW, 1, 0);
+        if !VIEW.get().settings {
+            scroll(GetDlgItem(win, 7));
+        }
         RedrawWindow(
             win,
             null(),
