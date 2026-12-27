@@ -1,6 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
+
 fn main() {
     println!("cargo:rerun-if-changed=assets/app.rc");
+    println!("cargo:rerun-if-changed=assets/app.manifest");
     println!("cargo:rerun-if-changed=assets/quickkeys.ico");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
@@ -27,10 +29,6 @@ fn main() {
             .arg(&file)
             .status()
     };
-    assert!(
-        status
-            .expect("Windows resource compiler required")
-            .success()
-    );
+    assert!(status.expect("Windows resource compiler required").success());
     println!("cargo:rustc-link-arg={}", file.display());
 }

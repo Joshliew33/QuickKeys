@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
     tags:
       - 'v*'
   pull_request:
@@ -21,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up MSVC and Windows SDK (rc.exe)
         uses: ilammy/msvc-dev-cmd@v1
@@ -29,7 +30,7 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -41,11 +42,14 @@ jobs:
           rustc --version
           cargo --version
 
+      - name: Check formatting
+        run: cargo fmt --check
+
       - name: Run unit tests
         run: cargo test --verbose
 
       - name: Run Clippy lints
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Build release binary
         run: cargo build --release --verbose
@@ -73,7 +77,7 @@ jobs:
           Get-ChildItem dist | Format-Table Name, Length -AutoSize
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: quickkeys-windows-x64
           path: dist/*
@@ -89,10 +93,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           name: quickkeys-windows-x64
           path: dist
@@ -108,9 +112,29 @@ jobs:
           $notes = @"
           ## QuickKeys $tag (Windows x64 Portable)
 
-          - **Portable ZIP**: 解压后双击 ``QuickKeys.exe`` 即可运行，数据保存在同目录 ``Data/`` 文件夹中。
-          - **SHA256SUMS.txt**: 包含本次发布产物的 SHA-256 校验值。
-          - **CI Verified**: 已在 GitHub Actions ``windows-latest`` 环境通过 ``cargo test`` 与 ``cargo build --release``。
+          ### 简体中文
+          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。升级旧版时请先退出旧程序并保留 ``Data/``。
+          - **主要更新**：
+            - 新增模板变量（``{cursor}`` 光标定位、``{clipboard}`` 剪贴板变量、``{datetime}``、``{time_sec}``、``{weekday}`` 与自定义 ``{date:YYYY/MM/DD}``）
+            - 剪贴板粘贴支持自动恢复原剪贴板；键盘键入支持聊天 ``Shift+Enter`` 换行
+            - 支持进程名过滤（``exe:进程名``）、``!`` 排除语法、全局排除应用列表、触发串退格回退与前缀冲突提示
+            - 多显示器居中 Spotlight 风格快捷搜索（含实时预览、置顶与常用频次排序）、自定义分组与条目排序
+            - 新增开机自启动、启动静默托盘（``--minimized``）、全局暂停快捷键与 5/15 分钟临时暂停
+            - 全面升级抗锯齿原生 UI、Windows 11 圆角边框、Per-Monitor V2 高 DPI 清晰适配、Keycap 徽章、暗色 Toast 及 4 套全色板主题（新增「清昼白」与跟随系统深浅色）
+          - **校验与验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；已在 GitHub Actions ``windows-latest`` 通过 ``cargo fmt --check``、``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
+
+          ---
+
+          ### English
+          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. When upgrading, exit the previous instance and keep ``Data/``.
+          - **Highlights**:
+            - Expanded template variables: ``{cursor}`` caret positioning, ``{clipboard}``, ``{datetime}``, ``{time_sec}``, ``{weekday}``, and custom ``{date:YYYY/MM/DD}`` formats
+            - Automatic clipboard restore after pasting and chat-safe ``Shift+Enter`` newline option
+            - Process filtering (``exe:name``), ``!`` exclusions, global excluded apps list, Backspace matcher recovery, and prefix overlap warnings
+            - Active-monitor Spotlight quick search with live preview, pinned & frequency ranking, custom groups, and priority reordering
+            - Launch at startup, start minimized to tray (``--minimized``), global pause hotkey, and 5/15-minute timed pause
+            - Anti-aliased native Win32 UI refresh with Windows 11 rounded popups, Per-Monitor V2 High-DPI support, monospaced keycap badges, toast notifications, and 4 full-palette themes (including **Daylight** + Follow system theme)
+          - **Verification**: Checksums included in ``SHA256SUMS.txt``. Verified on GitHub Actions ``windows-latest`` via ``cargo fmt --check``, ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'
           [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))

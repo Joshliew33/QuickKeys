@@ -1,34 +1,74 @@
+pub const FLAG_IMMEDIATE: u16 = 1 << 0;
+pub const FLAG_CASE: u16 = 1 << 1;
+pub const FLAG_CONFIRM: u16 = 1 << 2;
+pub const FLAG_DROP_END: u16 = 1 << 3;
+pub const FLAG_IN_WORD: u16 = 1 << 4;
+pub const FLAG_PASTE: u16 = 1 << 5;
+pub const FLAG_KEEP_TRIGGER: u16 = 1 << 6;
+pub const FLAG_RAW: u16 = 1 << 7;
+pub const FLAG_RESTORE_CLIP: u16 = 1 << 8;
+pub const FLAG_SHIFT_ENTER: u16 = 1 << 9;
+pub const FLAG_PINNED: u16 = 1 << 10;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
-    pub flags: u8,
+    pub flags: u16,
     pub string: String,
     pub window: String,
+    pub group: String,
 }
+
 impl Default for Options {
     fn default() -> Self {
         Self {
-            flags: 1,
+            flags: FLAG_IMMEDIATE,
             string: String::new(),
             window: String::new(),
+            group: String::new(),
         }
     }
 }
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conflict {
+    Duplicate,
+    Shadowed,
+}
+
+fn unescape_field(s: &str) -> String {
+    s.replace("%3A", ":")
+        .replace("%7C", "|")
+        .replace("%25", "%")
+}
+
+#[cfg(any(windows, test))]
+fn escape_field(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('|', "%7C")
+        .replace(':', "%3A")
+}
+
 impl Options {
     pub fn read(s: &str) -> Option<Self> {
         if s.is_empty() {
             return Some(Self::default());
         }
-        let mut it = s.splitn(3, ':');
+        let mut it = s.splitn(4, ':');
         let flags = it.next()?.parse().ok()?;
-        let string = it
-            .next()?
-            .replace("%3A", ":")
-            .replace("%7C", "|")
-            .replace("%25", "%");
-        let window = it.next()?.replace("%7C", "|").replace("%25", "%");
+        let string = unescape_field(it.next()?);
+        let window_raw = it.next()?;
+        let (window, group) = match it.next() {
+            Some(g) => (unescape_field(window_raw), unescape_field(g)),
+            None => (
+                window_raw.replace("%7C", "|").replace("%25", "%"),
+                String::new(),
+            ),
+        };
         if string.len() > 64
             || !string.bytes().all(|c| c.is_ascii_graphic())
             || window.contains('\0')
+            || group.contains('\0')
         {
             return None;
         }
@@ -36,71 +76,217 @@ impl Options {
             flags,
             string,
             window,
+            group,
         })
     }
+
     #[cfg(any(windows, test))]
     pub fn store(&self) -> String {
-        format!(
-            "{}:{}:{}",
-            self.flags,
-            self.string
-                .replace('%', "%25")
-                .replace('|', "%7C")
-                .replace(':', "%3A"),
-            self.window.replace('%', "%25").replace('|', "%7C")
-        )
+        if self.group.is_empty() {
+            format!(
+                "{}:{}:{}",
+                self.flags,
+                escape_field(&self.string),
+                self.window.replace('%', "%25").replace('|', "%7C")
+            )
+        } else {
+            format!(
+                "{}:{}:{}:{}",
+                self.flags,
+                escape_field(&self.string),
+                escape_field(&self.window),
+                escape_field(&self.group)
+            )
+        }
     }
+
     #[cfg(any(windows, test))]
     pub fn matches(&self, title: &str) -> bool {
-        self.window.is_empty() || title.to_lowercase().contains(&self.window.to_lowercase())
+        self.matches_context(title, "")
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn matches_context(&self, title: &str, process: &str) -> bool {
+        if self.window.trim().is_empty() {
+            return true;
+        }
+        let title_low = title.to_lowercase();
+        let proc_low = process.to_ascii_lowercase();
+        let proc_stem = proc_low.strip_suffix(".exe").unwrap_or(&proc_low);
+        let mut has_positive = false;
+        let mut positive_hit = false;
+        for raw in self.window.split([',', ';']) {
+            let token = raw.trim();
+            if token.is_empty() {
+                continue;
+            }
+            let (neg, body) = match token.strip_prefix('!') {
+                Some(rest) => (true, rest.trim()),
+                None => (false, token),
+            };
+            if body.is_empty() {
+                continue;
+            }
+            let hit = match_single(body, &title_low, &proc_low, proc_stem);
+            if neg {
+                if hit {
+                    return false;
+                }
+            } else {
+                has_positive = true;
+                if hit {
+                    positive_hit = true;
+                }
+            }
+        }
+        !has_positive || positive_hit
     }
 }
+
+#[cfg(any(windows, test))]
+fn match_single(pattern: &str, title_low: &str, proc_low: &str, proc_stem: &str) -> bool {
+    let low = pattern.to_lowercase();
+    if let Some(exe) = low.strip_prefix("exe:") {
+        let exe = exe.trim();
+        if exe.is_empty() || proc_low.is_empty() {
+            return false;
+        }
+        let stem = exe.strip_suffix(".exe").unwrap_or(exe);
+        return proc_low == exe || proc_stem == stem;
+    }
+    if low.ends_with(".exe") && !proc_low.is_empty() && proc_low == low {
+        return true;
+    }
+    title_low.contains(&low)
+}
+
+#[cfg(any(windows, test))]
+pub fn is_excluded(process: &str, title: &str, excludes: &[String]) -> bool {
+    if excludes.is_empty() {
+        return false;
+    }
+    let title_low = title.to_lowercase();
+    let proc_low = process.to_ascii_lowercase();
+    let proc_stem = proc_low.strip_suffix(".exe").unwrap_or(&proc_low);
+    excludes.iter().any(|item| {
+        let pat = item.trim();
+        !pat.is_empty() && match_single(pat, &title_low, &proc_low, proc_stem)
+    })
+}
+
+#[cfg(any(windows, test))]
+pub fn conflict_kind(a: &Options, b: &Options) -> Option<Conflict> {
+    if a.string.is_empty() || b.string.is_empty() {
+        return None;
+    }
+    let same_scope = a.window.trim().eq_ignore_ascii_case(b.window.trim())
+        || a.window.trim().is_empty()
+        || b.window.trim().is_empty();
+    if !same_scope {
+        return None;
+    }
+    let case_sensitive = a.flags & b.flags & FLAG_CASE != 0;
+    let sa = if case_sensitive {
+        a.string.clone()
+    } else {
+        a.string.to_ascii_lowercase()
+    };
+    let sb = if case_sensitive {
+        b.string.clone()
+    } else {
+        b.string.to_ascii_lowercase()
+    };
+    if sa == sb && a.window.trim().eq_ignore_ascii_case(b.window.trim()) {
+        return Some(Conflict::Duplicate);
+    }
+    let a_imm = a.flags & FLAG_IMMEDIATE != 0;
+    let b_imm = b.flags & FLAG_IMMEDIATE != 0;
+    if (a_imm && sb.starts_with(&sa) && sa.len() < sb.len())
+        || (b_imm && sa.starts_with(&sb) && sb.len() < sa.len())
+    {
+        return Some(Conflict::Shadowed);
+    }
+    None
+}
+
 #[cfg(any(windows, test))]
 #[derive(Default)]
 pub struct Matcher {
     active: u128,
+    history: [u128; 16],
+    hist_len: usize,
 }
+
 #[cfg(any(windows, test))]
 impl Matcher {
+    fn push_history(&mut self, prev: u128) {
+        if self.hist_len < self.history.len() {
+            self.history[self.hist_len] = prev;
+            self.hist_len += 1;
+        } else {
+            self.history.copy_within(1.., 0);
+            self.history[self.history.len() - 1] = prev;
+        }
+    }
+
+    // Reverts the prefix bitmask by one keystroke without storing typed characters.
+    pub fn backspace(&mut self) {
+        if self.hist_len > 0 {
+            self.hist_len -= 1;
+            self.active = self.history[self.hist_len];
+        } else {
+            self.active = 0;
+        }
+    }
+
     // Each bit represents a matched prefix length. No typed text is stored.
     pub fn feed(&mut self, o: &Options, c: u8, boundary: bool) -> Option<(usize, bool)> {
         let n = o.string.len();
         if n == 0 {
             return None;
         }
-        let immediate = o.flags & 1 != 0;
+        self.push_history(self.active);
+        let immediate = o.flags & FLAG_IMMEDIATE != 0;
         let end =
             !immediate && self.active & (1 << n) != 0 && !c.is_ascii_alphanumeric() && c != b'_';
-        let mut mask = self.active | u128::from(boundary || o.flags & 16 != 0);
+        let mut mask = self.active | u128::from(boundary || o.flags & FLAG_IN_WORD != 0);
         self.active = 0;
         while mask != 0 {
             let i = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             if let Some(&b) = o.string.as_bytes().get(i)
-                && (b == c || o.flags & 2 == 0 && b.eq_ignore_ascii_case(&c))
+                && (b == c || o.flags & FLAG_CASE == 0 && b.eq_ignore_ascii_case(&c))
             {
                 self.active |= 1 << (i + 1)
             }
         }
         if end || immediate && self.active & (1 << n) != 0 {
             self.active = 0;
+            self.hist_len = 0;
             Some((
-                if o.flags & 64 != 0 { 0 } else { n },
-                end && o.flags & 8 == 0,
+                if o.flags & FLAG_KEEP_TRIGGER != 0 {
+                    0
+                } else {
+                    n
+                },
+                end && o.flags & FLAG_DROP_END == 0,
             ))
         } else {
             None
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn run(f: u8, s: &str) -> Option<(usize, bool)> {
+
+    fn run(f: u16, s: &str) -> Option<(usize, bool)> {
         let o = Options {
             flags: f,
             string: "ab".into(),
             window: "Note".into(),
+            group: String::new(),
         };
         let mut m = Matcher::default();
         let mut b = true;
@@ -113,27 +299,80 @@ mod tests {
         }
         None
     }
+
     #[test]
     fn boundary() {
         assert_eq!(run(1, "xAB"), None);
         assert_eq!(run(17, "xAB"), Some((2, false)));
-        assert_eq!(run(3, "AB"), None)
+        assert_eq!(run(3, "AB"), None);
     }
+
     #[test]
     fn ending() {
         assert_eq!(run(0, "ab"), None);
         assert_eq!(run(0, "ab "), Some((2, true)));
-        assert_eq!(run(72, "ab."), Some((0, false)))
+        assert_eq!(run(72, "ab."), Some((0, false)));
     }
+
     #[test]
     fn format() {
         let o = Options {
             flags: 255,
             string: "==:|%".into(),
             window: "a|b:c".into(),
+            group: String::new(),
         };
         assert_eq!(Options::read(&o.store()), Some(o.clone()));
         assert!(o.matches("A|B:C - test"));
-        assert!(!o.matches("other"))
+        assert!(!o.matches("other"));
+
+        let grouped = Options {
+            flags: FLAG_IMMEDIATE | FLAG_RESTORE_CLIP | FLAG_PINNED,
+            string: "sig".into(),
+            window: "exe:notepad.exe,!Admin".into(),
+            group: "Work:Mail".into(),
+        };
+        assert_eq!(Options::read(&grouped.store()), Some(grouped.clone()));
+        assert!(grouped.matches_context("Untitled - Notepad", "notepad.exe"));
+        assert!(!grouped.matches_context("Admin - Notepad", "notepad.exe"));
+        assert!(!grouped.matches_context("Untitled", "code.exe"));
+    }
+
+    #[test]
+    fn exclude_and_conflict() {
+        let ex = vec!["keepass.exe".to_string(), "exe:1password".to_string()];
+        assert!(is_excluded("KeePass.exe", "Vault", &ex));
+        assert!(is_excluded("1password.exe", "Unlock", &ex));
+        assert!(!is_excluded("notepad.exe", "Notes", &ex));
+
+        let a = Options {
+            flags: FLAG_IMMEDIATE,
+            string: "==".into(),
+            window: String::new(),
+            group: String::new(),
+        };
+        let b = Options {
+            flags: FLAG_IMMEDIATE,
+            string: "===".into(),
+            window: String::new(),
+            group: String::new(),
+        };
+        assert_eq!(conflict_kind(&a, &b), Some(Conflict::Shadowed));
+        assert_eq!(conflict_kind(&a, &a), Some(Conflict::Duplicate));
+    }
+
+    #[test]
+    fn backspace_recovery() {
+        let o = Options {
+            flags: FLAG_IMMEDIATE,
+            string: "hi".into(),
+            window: String::new(),
+            group: String::new(),
+        };
+        let mut m = Matcher::default();
+        assert_eq!(m.feed(&o, b'h', true), None);
+        assert_eq!(m.feed(&o, b'x', false), None);
+        m.backspace();
+        assert_eq!(m.feed(&o, b'i', false), Some((2, false)));
     }
 }

@@ -1,43 +1,116 @@
 use super::*;
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     mem::size_of,
+    path::Path,
     ptr::{null, null_mut},
 };
 use windows_sys::{
     Win32::{
         Foundation::*,
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         System::SystemInformation::GetLocalTime,
         UI::{Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
     core::w,
 };
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
+
 mod night;
 mod tray;
 mod typing;
+
 use windows_sys::Win32::UI::Shell::{NIM_ADD, NIM_DELETE, NIM_MODIFY};
-fn render(text: &str, raw: bool) -> String {
+
+thread_local! {
+    // Stores (original_clipboard, pasted_text) for safe delayed restoration.
+    static PENDING_CLIP: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+}
+
+fn load_usage(path: &Path) -> HashMap<String, u32> {
+    let mut map = HashMap::new();
+    let Ok(raw) = std::fs::read_to_string(path.with_file_name("usage.dat")) else {
+        return map;
+    };
+    for line in raw.lines() {
+        if let Some((count, name)) = line.split_once('\t')
+            && let Ok(n) = count.parse::<u32>()
+        {
+            map.insert(name.to_owned(), n);
+        }
+    }
+    map
+}
+
+fn save_usage(path: &Path, usage: &HashMap<String, u32>) {
+    let mut out = String::new();
+    for (name, count) in usage {
+        if *count > 0 {
+            out.push_str(&format!("{count}\t{name}\r\n"));
+        }
+    }
+    let _ = std::fs::write(path.with_file_name("usage.dat"), out);
+}
+
+fn render_full(text: &str, raw: bool, owner: HWND) -> (String, Option<usize>) {
+    if raw {
+        return (text.to_owned(), None);
+    }
+    let clip = if text.contains("{clipboard}") {
+        typing::read_clipboard(owner).unwrap_or_default()
+    } else {
+        String::new()
+    };
     unsafe {
         let mut t = SYSTEMTIME::default();
         GetLocalTime(&mut t);
-        if raw {
-            text.to_owned()
-        } else {
-            expand(
-                text,
-                &format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
-                &format!("{:02}:{:02}", t.wHour, t.wMinute),
-            )
-        }
+        let ctx = TemplateCtx {
+            year: t.wYear,
+            month: t.wMonth,
+            day: t.wDay,
+            hour: t.wHour,
+            minute: t.wMinute,
+            second: t.wSecond,
+            weekday: t.wDayOfWeek,
+            clipboard: &clip,
+            lang_idx: crate::lang::index(),
+        };
+        expand_template(text, &ctx)
     }
 }
-fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) {
-    if !rule.enabled || !rule.opts.matches(&query(target)) {
+
+fn render(text: &str, raw: bool) -> String {
+    render_full(text, raw, null_mut()).0
+}
+
+fn send_cursor_back(back: usize) {
+    if back == 0 {
         return;
     }
-    if rule.opts.flags & 4 != 0 {
+    let mut events = Vec::with_capacity(back * 2);
+    for _ in 0..back {
+        typing::tap(&mut events, VK_LEFT);
+    }
+    unsafe {
+        SendInput(
+            events.len() as u32,
+            events.as_ptr(),
+            size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) -> bool {
+    let title = query(target);
+    let proc_name = typing::process_name(target);
+    if !rule.enabled || !rule.opts.matches_context(&title, &proc_name) {
+        return false;
+    }
+    if rule.opts.flags & trigger::FLAG_CONFIRM != 0 {
         unsafe {
             let answer = MessageBoxW(
                 null_mut(),
@@ -52,11 +125,10 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) {
             );
             SetForegroundWindow(target);
             if answer != IDYES {
-                return;
+                return false;
             }
         }
     }
-    // All handles belong to the message loop or are checked against the foreground window.
     unsafe {
         match &rule.action {
             Action::Open(path) => {
@@ -77,7 +149,10 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) {
                             2 => format!("Cannot open {path}"),
                             _ => format!("打开失败 {path}"),
                         },
-                    )
+                    );
+                    false
+                } else {
+                    true
                 }
             }
             Action::Text(text) => {
@@ -105,48 +180,74 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) {
                         null_mut(),
                         crate::lang::tr("焦点已改变或按键未松开，取消输入"),
                     );
-                    return;
+                    return false;
                 }
-                let mut value = render(text, rule.opts.flags & 128 != 0);
+                let raw = rule.opts.flags & trigger::FLAG_RAW != 0;
+                let paste = rule.opts.flags & trigger::FLAG_PASTE != 0;
+                let restore_clip = paste && rule.opts.flags & trigger::FLAG_RESTORE_CLIP != 0;
+                let shift_enter = rule.opts.flags & trigger::FLAG_SHIFT_ENTER != 0;
+                let prev_clip = if restore_clip {
+                    typing::read_clipboard(owner)
+                } else {
+                    None
+                };
+                let (mut value, mut cursor_back) = render_full(text, raw, owner);
                 let mut events = Vec::new();
                 for _ in 0..erase {
                     typing::tap(&mut events, VK_BACK)
                 }
                 if suffix != 0 {
-                    value.push(if suffix == 13 { '\n' } else { suffix as char })
+                    value.push(if suffix == 13 { '\n' } else { suffix as char });
+                    if let Some(back) = &mut cursor_back {
+                        *back += 1;
+                    }
                 }
-                if rule.opts.flags & 32 != 0 {
+                if paste {
                     if !typing::clipboard(owner, &value) {
                         ui::alert(owner, crate::lang::tr("剪贴板忙，请重试。"));
-                        return;
+                        return false;
+                    }
+                    if let Some(prev) = prev_clip {
+                        PENDING_CLIP.set(Some((prev, value.clone())));
+                        SetTimer(owner, 96, 220, None);
                     }
                     typing::key(&mut events, VK_CONTROL, false);
                     typing::tap(&mut events, b'V' as u16);
                     typing::key(&mut events, VK_CONTROL, true);
                 } else {
                     for unit in value.encode_utf16() {
-                        let (vk, scan, flags) = if unit == 10 {
-                            (VK_RETURN, 0, 0)
-                        } else {
-                            (0, unit, KEYEVENTF_UNICODE)
-                        };
+                        if unit == 10 {
+                            if shift_enter {
+                                typing::key(&mut events, VK_SHIFT, false);
+                                typing::tap(&mut events, VK_RETURN);
+                                typing::key(&mut events, VK_SHIFT, true);
+                            } else {
+                                typing::tap(&mut events, VK_RETURN);
+                            }
+                            continue;
+                        }
                         for up in [0, KEYEVENTF_KEYUP] {
                             events.push(INPUT {
                                 r#type: INPUT_KEYBOARD,
                                 Anonymous: INPUT_0 {
                                     ki: KEYBDINPUT {
-                                        wVk: vk,
-                                        wScan: scan,
-                                        dwFlags: flags | up,
+                                        wVk: 0,
+                                        wScan: unit,
+                                        dwFlags: KEYEVENTF_UNICODE | up,
                                         ..Default::default()
                                     },
                                 },
                             });
                         }
                     }
+                    if let Some(back) = cursor_back {
+                        for _ in 0..back {
+                            typing::tap(&mut events, VK_LEFT);
+                        }
+                    }
                 }
                 if GetForegroundWindow() != target {
-                    return;
+                    return false;
                 }
                 if SendInput(
                     events.len() as u32,
@@ -154,12 +255,21 @@ fn execute(rule: &Rule, target: HWND, owner: HWND, erase: usize, suffix: u8) {
                     size_of::<INPUT>() as i32,
                 ) != events.len() as u32
                 {
-                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"))
+                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                    return false;
                 }
+                if paste && let Some(back) = cursor_back {
+                    std::thread::sleep(std::time::Duration::from_millis(45));
+                    if GetForegroundWindow() == target {
+                        send_cursor_back(back);
+                    }
+                }
+                true
             }
         }
     }
 }
+
 fn query(edit: HWND) -> String {
     unsafe {
         let mut buf = vec![0; GetWindowTextLengthW(edit) as usize + 1];
@@ -167,62 +277,117 @@ fn query(edit: HWND) -> String {
         String::from_utf16_lossy(&buf[..n as usize])
     }
 }
-fn refresh(rules: &[Rule], text: &str, list: HWND, title: Option<&str>) -> Vec<usize> {
-    unsafe {
-        let mut result = search(rules, text);
-        if let Some(t) = title {
-            result.retain(|i| rules[*i].enabled && rules[*i].opts.matches(t));
+
+fn format_list_row(r: &Rule, dirty: bool) -> String {
+    let key = r.key.map(keys::label).unwrap_or_default();
+    let icon = match r.action {
+        Action::Text(ref t) if t.contains("{date") => "2",
+        Action::Text(ref t) if t.contains("{time") => "3",
+        Action::Text(_) if r.name.contains("签名") || r.name.to_lowercase().contains("sign") => {
+            "1"
         }
-        if title.is_none() {
+        Action::Text(_) => "0",
+        Action::Open(ref t) if t.starts_with("http") => "5",
+        Action::Open(_) => "4",
+    };
+    let mut flags: u8 = 0;
+    if !r.enabled {
+        flags |= 1;
+    }
+    if r.opts.flags & trigger::FLAG_PINNED != 0 {
+        flags |= 2;
+    }
+    if dirty {
+        flags |= 4;
+    }
+    // Format: icon\tflags\ttrigger\tkey\tgroup\tname
+    format!(
+        "{icon}\t{flags}\t{}\t{key}\t{}\t{}",
+        r.opts.string.replace('\t', " "),
+        r.opts.group.replace('\t', " "),
+        r.name.replace('\t', " "),
+    )
+}
+
+fn rule_preview(r: &Rule) -> String {
+    let raw = match &r.action {
+        Action::Text(t) | Action::Open(t) => t,
+    };
+    let one_line: String = raw
+        .replace("\r\n", " ")
+        .replace('\n', " ↵ ")
+        .chars()
+        .take(96)
+        .collect();
+    if r.opts.group.is_empty() {
+        one_line
+    } else {
+        format!("[{}]  {one_line}", r.opts.group)
+    }
+}
+
+fn refresh(
+    rules: &[Rule],
+    text: &str,
+    list: HWND,
+    ctx: Option<(&str, &str, &HashMap<String, u32>)>,
+    group_filter: Option<&str>,
+    dirty_index: Option<usize>,
+) -> Vec<usize> {
+    unsafe {
+        let mut result = if let Some((_, _, usage)) = ctx {
+            rank_search(rules, text, usage)
+        } else {
+            search(rules, text)
+        };
+        if let Some((title, proc_name, _)) = ctx {
+            result.retain(|i| {
+                rules[*i].enabled && rules[*i].opts.matches_context(title, proc_name)
+            });
+        } else {
             match GetWindowLongPtrW(list, GWLP_USERDATA) {
                 1 => result.retain(|i| matches!(rules[*i].action, Action::Text(_))),
                 2 => result.retain(|i| matches!(rules[*i].action, Action::Open(_))),
+                3 => result.retain(|i| rules[*i].opts.flags & trigger::FLAG_PINNED != 0),
                 _ => {}
+            }
+            if let Some(g) = group_filter
+                && !g.is_empty()
+            {
+                result.retain(|i| rules[*i].opts.group.eq_ignore_ascii_case(g));
             }
         }
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
         for &i in &result {
-            let r = &rules[i];
-            let key = r.key.map(keys::label).unwrap_or_default();
-            let label = format!(
-                "{}\t{}\t{}",
-                match r.action {
-                    Action::Text(ref t) if t.contains("{date}") => "2",
-                    Action::Text(ref t) if t.contains("{time}") => "3",
-                    Action::Text(_) if r.name.contains("签名") => "1",
-                    Action::Text(_) => "0",
-                    Action::Open(ref t) if t.starts_with("http") => "5",
-                    Action::Open(_) => "4",
-                },
-                if r.opts.string.is_empty() {
-                    key
-                } else {
-                    format!("{}   {}", r.opts.string, key)
-                },
-                if r.enabled {
-                    r.name.clone()
-                } else {
-                    match crate::lang::index() {
-                        1 => format!("[停用] {}", r.name),
-                        2 => format!("[Off] {}", r.name),
-                        _ => format!("[停用] {}", r.name),
-                    }
-                },
-            );
+            let label = format_list_row(&rules[i], dirty_index == Some(i));
             SendMessageW(list, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize);
         }
         SendMessageW(list, LB_SETCURSEL, 0, 0);
         result
     }
 }
+
+fn update_popup_preview(win: HWND, list: HWND, hits: &[usize], rules: &[Rule], proc_name: &str) {
+    let idx = unsafe { SendMessageW(list, LB_GETCURSEL, 0, 0) } as usize;
+    let preview = hits
+        .get(idx)
+        .and_then(|&i| rules.get(i))
+        .map(rule_preview)
+        .unwrap_or_else(|| crate::lang::tr("没有匹配的条目").into());
+    night::set_popup_meta(hits.len(), proc_name, &preview);
+    unsafe {
+        InvalidateRect(win, null(), 0);
+    }
+}
+
 pub(crate) mod ui;
-pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
-    // Standard Win32 controls are created and used on this thread only.
+
+pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimized: bool) {
     unsafe {
         let nil = null_mut();
         let existing = FindWindowW(w!("QuickKeysPanel"), null());
-        let ui = std::fs::read_to_string(path.with_extension("ui")).unwrap_or_default();
-        crate::lang::select(crate::lang::saved(&ui));
+        let ui_saved = std::fs::read_to_string(path.with_extension("ui")).unwrap_or_default();
+        crate::lang::select(crate::lang::saved(&ui_saved));
         if !existing.is_null() {
             tray::show(existing);
             return;
@@ -237,19 +402,20 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             ..Default::default()
         });
         let win = CreateWindowExW(
-            WS_EX_TOPMOST,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class,
             w!("QuickKeys"),
             WS_POPUP | WS_CLIPCHILDREN,
-            (GetSystemMetrics(SM_CXSCREEN) - 520) / 2,
-            (GetSystemMetrics(SM_CYSCREEN) - 364) / 2,
-            520,
-            364,
+            (GetSystemMetrics(SM_CXSCREEN) - 580) / 2,
+            (GetSystemMetrics(SM_CYSCREEN) - 428) / 2,
+            580,
+            428,
             nil,
             nil,
             instance,
             null(),
         );
+        night::style_popup(win);
         let child = |class, title, style, x, y, width, height| {
             let h = CreateWindowExW(
                 0,
@@ -268,34 +434,24 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             SendMessageW(h, WM_SETFONT, night::font(15) as usize, 1);
             h
         };
-        let edit = child(w!("EDIT"), w!(""), ES_AUTOHSCROLL as u32, 30, 25, 458, 24);
+        let edit = child(w!("EDIT"), w!(""), ES_AUTOHSCROLL as u32, 46, 25, 340, 26);
         let list = child(
             w!("LISTBOX"),
             w!(""),
             (LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED) as u32,
             16,
-            68,
-            488,
-            224,
+            72,
+            548,
+            264,
         );
         night::scroll(list);
-        let hint = child(
-            w!("STATIC"),
-            wide(crate::lang::tr(
-                "输入描述或正文      ↑ ↓ 选择      Enter 执行      Esc 取消",
-            ))
-            .as_ptr(),
-            0,
-            28,
-            318,
-            464,
-            26,
-        );
         assert!(
             !win.is_null() && !edit.is_null() && !list.is_null(),
             "窗口创建失败"
         );
-        let mut panel = ui::Panel::new(data, path, &rules);
+
+        let mut usage = load_usage(&path);
+        let mut panel = ui::Panel::new(data, path.clone(), &rules, minimized);
         let owner = panel.win;
         ui::RESTART.store(
             RegisterWindowMessageW(w!("TaskbarCreated")),
@@ -311,7 +467,19 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                 UnregisterHotKey(nil, k as i32);
             }
             drop(listener.take());
-            let on = p.on && p.capture == 0;
+            let active = p.capture == 0;
+            if active && let Some(pk) = p.pause_key {
+                if RegisterHotKey(
+                    nil,
+                    pk as i32,
+                    (pk >> 8) as u32 | MOD_NOREPEAT,
+                    (pk & 255) as u32,
+                ) != 0
+                {
+                    bound.push(pk);
+                }
+            }
+            let on = p.on && active;
             if on {
                 for k in std::iter::once(p.launcher)
                     .chain(rules.iter().filter(|r| r.enabled).filter_map(|r| r.key))
@@ -339,16 +507,29 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                     }
                 }
             }
-            listener = Some(typing::listen(owner, rules, on));
+            listener = Some(typing::listen(owner, rules, &p.excludes, on));
+            night::set_running(p.on);
             tray::icon(owner, p.on, NIM_MODIFY);
         };
         bind(&panel, &rules);
         let mut target = nil;
+        let mut target_title = String::new();
+        let mut target_proc = String::new();
         let mut hits = Vec::new();
         let mut last = String::new();
         let mut msg = MSG::default();
+
         while GetMessageW(&mut msg, nil, 0, 0) > 0 {
             let visible = IsWindowVisible(win) != 0;
+            if msg.message == WM_TIMER && msg.hwnd == owner && msg.wParam == 96 {
+                KillTimer(owner, 96);
+                if let Some((prev, pasted)) = PENDING_CLIP.take()
+                    && typing::read_clipboard(owner).as_deref() == Some(pasted.as_str())
+                {
+                    typing::clipboard(owner, &prev);
+                }
+                continue;
+            }
             if !visible
                 && panel.capture == 0
                 && msg.message == WM_KEYDOWN
@@ -393,7 +574,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                 && GetKeyState(VK_MENU as i32) >= 0
             {
                 if msg.wParam == b'A' as usize
-                    && matches!(GetDlgCtrlID(msg.hwnd), 3 | 5 | 7 | 21 | 22 | 95)
+                    && matches!(GetDlgCtrlID(msg.hwnd), 3 | 5 | 7 | 21 | 22 | 23 | 24 | 95)
                 {
                     SendMessageW(msg.hwnd, 0xb1, 0, -1);
                     continue;
@@ -419,6 +600,11 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             }
             if msg.message == WM_MOUSEMOVE {
                 night::hover(owner, msg.hwnd);
+                night::list_hover(
+                    if visible { list } else { panel.list_hwnd() },
+                    msg.hwnd,
+                    (msg.lParam >> 16) as i16 as i32,
+                );
             }
             if visible && msg.message == WM_MOUSEWHEEL {
                 let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
@@ -439,7 +625,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             if panel.capture != 0 {
                 if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
                     let v = msg.wParam as u16;
-                    if matches!(v,16..=18|91|92|160..=165) {
+                    if matches!(v, 16..=18 | 91 | 92 | 160..=165) {
                         continue;
                     }
                     let mut k = v;
@@ -457,9 +643,10 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                     if v == VK_ESCAPE {
                         panel.capture = 0;
                         panel.buttons();
+                        night::set_capture(0);
                     } else if v == VK_BACK || keys::valid(k) {
                         if let Err(e) = panel.record((v != VK_BACK).then_some(k), &rules) {
-                            ui::alert(owner, &e)
+                            night::toast(owner, &e, true);
                         }
                     } else {
                         continue;
@@ -473,6 +660,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                 {
                     panel.capture = 0;
                     panel.buttons();
+                    night::set_capture(0);
                     bind(&panel, &rules);
                 }
             }
@@ -483,21 +671,16 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                     && panel.capture == 0
                     && h == GetForegroundWindow()
                     && let Some(r) = rules.get(msg.wParam >> 16)
+                    && execute(r, h, owner, (msg.wParam >> 8) & 255, msg.wParam as u8)
                 {
-                    execute(r, h, owner, (msg.wParam >> 8) & 255, msg.wParam as u8)
+                    *usage.entry(r.name.clone()).or_insert(0) += 1;
+                    save_usage(&path, &usage);
                 }
                 continue;
             }
             if msg.message == ui::EVENT {
                 let result = panel.event(msg.wParam, &mut rules);
                 if (91..=93).contains(&(msg.wParam & 65535)) {
-                    SetWindowTextW(
-                        hint,
-                        wide(crate::lang::tr(
-                            "输入描述或正文      ↑ ↓ 选择      Enter 执行      Esc 取消",
-                        ))
-                        .as_ptr(),
-                    );
                     tray::icon(owner, panel.on, NIM_MODIFY);
                 }
                 match result {
@@ -508,7 +691,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                             ShowWindow(win, SW_HIDE);
                         }
                     }
-                    Err(e) => ui::alert(owner, &e),
+                    Err(e) => night::toast(owner, &e, true),
                     _ => {}
                 }
                 continue;
@@ -528,35 +711,58 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             }
             let mut chosen = None;
             if msg.message == WM_HOTKEY {
-                if !panel.on || panel.capture != 0 {
+                if panel.capture != 0 {
+                    continue;
+                }
+                if panel.pause_key == Some(msg.wParam as u16) {
+                    PostMessageW(owner, ui::EVENT, 16, 0);
+                    continue;
+                }
+                if !panel.on {
                     continue;
                 }
                 if !visible {
-                    target = GetForegroundWindow()
+                    target = GetForegroundWindow();
+                    target_title = query(target);
+                    target_proc = typing::process_name(target);
                 }
                 if msg.wParam == panel.launcher as usize {
+                    night::sync_dpi(owner);
+                    night::style_popup(win);
                     let p = night::px;
-                    SetWindowPos(
-                        win,
-                        HWND_TOPMOST,
-                        (GetSystemMetrics(SM_CXSCREEN) - p(520)) / 2,
-                        (GetSystemMetrics(SM_CYSCREEN) - p(364)) / 2,
-                        p(520),
-                        p(364),
-                        SWP_NOACTIVATE,
+                    let mut mi = MONITORINFO {
+                        cbSize: size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    let mon = MonitorFromWindow(
+                        if target.is_null() { owner } else { target },
+                        MONITOR_DEFAULTTONEAREST,
                     );
-                    for (h, x, y, w, height) in [
-                        (edit, 30, 24, 458, 27),
-                        (list, 16, 68, 488, 224),
-                        (hint, 28, 318, 464, 28),
-                    ] {
-                        SendMessageW(h, WM_SETFONT, night::font(15) as usize, 1);
-                        MoveWindow(h, p(x), p(y), p(w), p(height), 1);
-                    }
-                    SendMessageW(list, LB_SETITEMHEIGHT, 0, p(56) as isize);
+                    GetMonitorInfoW(mon, &mut mi);
+                    let work = mi.rcWork;
+                    let pw = p(580).min(work.right - work.left - p(24));
+                    let ph = p(428).min(work.bottom - work.top - p(24));
+                    let left = work.left + (work.right - work.left - pw) / 2;
+                    let top = work.top + (work.bottom - work.top - ph) / 2;
+                    SetWindowPos(win, HWND_TOPMOST, left, top, pw, ph, SWP_NOACTIVATE);
+                    let edit_w = (pw - p(210)).max(p(160));
+                    SendMessageW(edit, WM_SETFONT, night::font(15) as usize, 1);
+                    MoveWindow(edit, p(46), p(23), edit_w, p(26), 1);
+                    SendMessageW(list, WM_SETFONT, night::font(15) as usize, 1);
+                    MoveWindow(list, p(14), p(72), pw - p(28), ph - p(154), 1);
+                    SendMessageW(list, LB_SETITEMHEIGHT, 0, p(58) as isize);
+                    night::scroll(list);
                     SetWindowTextW(edit, w!(""));
                     last.clear();
-                    hits = refresh(&rules, &last, list, Some(&query(target)));
+                    hits = refresh(
+                        &rules,
+                        &last,
+                        list,
+                        Some((&target_title, &target_proc, &usage)),
+                        None,
+                        None,
+                    );
+                    update_popup_preview(win, list, &hits, &rules, &target_proc);
                     ShowWindow(win, SW_SHOW);
                     SetForegroundWindow(win);
                     SetFocus(edit);
@@ -595,6 +801,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                         .max(0)
                         .min(hits.len().saturating_sub(1) as isize);
                         SendMessageW(list, LB_SETCURSEL, next as usize, 0);
+                        update_popup_preview(win, list, &hits, &rules, &target_proc);
                         continue;
                     }
                     _ => {
@@ -609,10 +816,21 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
                 if visible {
+                    if msg.hwnd == list && msg.message == WM_LBUTTONUP {
+                        update_popup_preview(win, list, &hits, &rules, &target_proc);
+                    }
                     let current = query(edit);
                     if current != last {
-                        hits = refresh(&rules, &current, list, Some(&query(target)));
+                        hits = refresh(
+                            &rules,
+                            &current,
+                            list,
+                            Some((&target_title, &target_proc, &usage)),
+                            None,
+                            None,
+                        );
                         last = current;
+                        update_popup_preview(win, list, &hits, &rules, &target_proc);
                     }
                 }
                 continue;
@@ -624,12 +842,16 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf) {
             }
             if let Some(i) = chosen {
                 if target != panel.win || matches!(rules[i].action, Action::Open(_)) {
-                    execute(&rules[i], target, owner, 0, 0)
+                    if execute(&rules[i], target, owner, 0, 0) {
+                        *usage.entry(rules[i].name.clone()).or_insert(0) += 1;
+                        save_usage(&path, &usage);
+                    }
                 } else {
-                    ui::alert(
+                    night::toast(
                         panel.win,
                         crate::lang::tr("请先切换到要输入文字的应用，例如记事本。"),
-                    )
+                        true,
+                    );
                 }
             }
         }
