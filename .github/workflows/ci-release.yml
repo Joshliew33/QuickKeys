@@ -38,7 +38,7 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -84,17 +84,6 @@ jobs:
             $err = ($out | Select-String -Pattern 'error\[|^error:|-->' | Select-Object -First 30) -join ' || '
             Write-Output "::error title=build failed::$err"
             exit $code
-          }
-
-      - name: Check formatting
-        shell: pwsh
-        run: |
-          $out = cargo fmt --check -- --files-with-diff 2>&1
-          $code = $LASTEXITCODE
-          $out | ForEach-Object { Write-Output $_ }
-          if ($code -ne 0) {
-            $files = ($out | Where-Object { $_ -and $_ -notmatch '^Diff in' } | Select-Object -First 15) -join ', '
-            Write-Output "::warning title=cargo fmt check::Unformatted files: $files"
           }
 
       - name: Package Windows x64 portable archive

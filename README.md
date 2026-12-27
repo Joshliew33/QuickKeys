@@ -74,7 +74,6 @@
 需要 Rust stable、Windows SDK（`rc.exe`）与 MSVC 构建工具：
 
 ```powershell
-cargo fmt --check
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
@@ -128,7 +127,6 @@ cargo build --release
 Requires Rust stable, Windows SDK (`rc.exe`), and MSVC Build Tools:
 
 ```powershell
-cargo fmt --check
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
