@@ -38,6 +38,7 @@ pub enum Conflict {
 
 fn unescape_field(s: &str) -> String {
     s.replace("%3A", ":")
+        .replace("%2F", "/")
         .replace("%7C", "|")
         .replace("%25", "%")
 }
@@ -47,6 +48,7 @@ fn escape_field(s: &str) -> String {
     s.replace('%', "%25")
         .replace('|', "%7C")
         .replace(':', "%3A")
+        .replace('/', "%2F")
 }
 
 impl Options {
@@ -54,17 +56,15 @@ impl Options {
         if s.is_empty() {
             return Some(Self::default());
         }
-        let mut it = s.splitn(4, ':');
-        let flags = it.next()?.parse().ok()?;
-        let string = unescape_field(it.next()?);
-        let window_raw = it.next()?;
-        let (window, group) = match it.next() {
-            Some(g) => (unescape_field(window_raw), unescape_field(g)),
-            None => (
-                window_raw.replace("%7C", "|").replace("%25", "%"),
-                String::new(),
-            ),
+        let mut it = s.splitn(3, ':');
+        let head = it.next()?;
+        let (flags_raw, group) = match head.split_once('/') {
+            Some((f, g)) => (f, unescape_field(g)),
+            None => (head, String::new()),
         };
+        let flags = flags_raw.parse().ok()?;
+        let string = unescape_field(it.next()?);
+        let window = it.next()?.replace("%7C", "|").replace("%25", "%");
         if string.len() > 64
             || !string.bytes().all(|c| c.is_ascii_graphic())
             || window.contains('\0')
@@ -82,22 +82,17 @@ impl Options {
 
     #[cfg(any(windows, test))]
     pub fn store(&self) -> String {
-        if self.group.is_empty() {
-            format!(
-                "{}:{}:{}",
-                self.flags,
-                escape_field(&self.string),
-                self.window.replace('%', "%25").replace('|', "%7C")
-            )
+        let head = if self.group.is_empty() {
+            format!("{}", self.flags)
         } else {
-            format!(
-                "{}:{}:{}:{}",
-                self.flags,
-                escape_field(&self.string),
-                escape_field(&self.window),
-                escape_field(&self.group)
-            )
-        }
+            format!("{}/{}", self.flags, escape_field(&self.group))
+        };
+        format!(
+            "{}:{}:{}",
+            head,
+            escape_field(&self.string),
+            self.window.replace('%', "%25").replace('|', "%7C")
+        )
     }
 
     #[cfg(any(windows, test))]

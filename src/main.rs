@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn rank_and_reorder() {
-        let raw = "# header\n-|A|phrase:1:aa::Work|hello\n-|B|phrase:1025:bb::|world\n";
+        let raw = "# header\n-|A|phrase:1/Work:aa:|hello\n-|B|phrase:1025:bb:|world\n";
         let rules = parse(raw).unwrap();
         let mut usage = HashMap::new();
         usage.insert("A".to_string(), 10);

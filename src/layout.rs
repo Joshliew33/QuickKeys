@@ -179,13 +179,21 @@ impl Scene {
             self.put(51, x + w - 146, y, 72, 36);
             y += 48;
         }
-        self.put(99, x, y, 128, 36);
-        self.put(16, x + w - 114, y, 114, 36);
-        self.put(17, x + w - 196, y, 74, 36);
+        let (status_w, pin_w) = if w < 360 { (96, 62) } else { (114, 74) };
+        let title_w = (w - status_w - pin_w - 16).clamp(48, 128);
+        self.put(99, x, y, title_w, 36);
+        self.put(16, x + w - status_w, y, status_w, 36);
+        self.put(17, x + w - status_w - pin_w - 8, y, pin_w, 36);
         if !small {
-            let search_w = (w - 344).min(214);
+            let search_w = (w - title_w - status_w - pin_w - 24).min(214);
             if search_w >= 120 {
-                self.put(15, x + w - 204 - search_w, y, search_w, 36);
+                self.put(
+                    15,
+                    x + w - status_w - pin_w - 16 - search_w,
+                    y,
+                    search_w,
+                    36,
+                );
             }
         }
         y += 50;
@@ -255,8 +263,8 @@ impl Scene {
             y += 80;
         }
 
-        self.put(44, x, y, 128, 36);
-        self.put(20, x + w - 116, y, 116, 36);
+        self.put(44, x, y, 120, 36);
+        self.put(20, x + w - 112, y, 112, 36);
         y += 44;
         if !v.fold {
             let step = w / cols;
