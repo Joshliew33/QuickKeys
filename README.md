@@ -1,7 +1,11 @@
 <div align="center">
   <img src="assets/icon.svg" alt="QuickKeys Logo" width="76" />
-  <h1>QuickKeys 0.9 便携版</h1>
-  <p>Windows 10 / 11 x64 轻量级快捷短语展开与全局快捷键工具（Rust 原生构建）</p>
+  <h1>QuickKeys 1.0 Portable</h1>
+  <p>Windows 10 / 11 x64 原生便携式快捷短语展开与全局快捷键启动器<br/>Lightweight Native Portable Text Expander & Global Hotkey Launcher for Windows 10 / 11 x64</p>
+  <p>
+    <a href="#简体中文">简体中文</a> ·
+    <a href="#english">English</a>
+  </p>
   <p>
     <a href="https://github.com/Joshliew33/QuickKeys/actions/workflows/ci-release.yml">
       <img src="https://github.com/Joshliew33/QuickKeys/actions/workflows/ci-release.yml/badge.svg" alt="CI and Release" />
@@ -13,77 +17,123 @@
 </div>
 
 <p align="center">
-  <img src="docs/preview.jpg" alt="QuickKeys 主界面与快捷搜索预览" width="100%" />
+  <img src="docs/preview.jpg" alt="QuickKeys UI Preview" width="100%" />
 </p>
 
-Windows 10 / 11 x64。前往 [Releases](https://github.com/Joshliew33/QuickKeys/releases) 下载便携版压缩包，先退出旧版，再双击 `QuickKeys.exe`。设置全部在程序内完成。升级旧便携版时保留 `Data` 文件夹，只替换 EXE。首次运行可选择复制旧版本机数据。数据未加密，请勿保存密码。
+---
 
-## 像截图一样输入 == 展开
+## 简体中文
 
-1. 点「新增短语」，输入正文。描述可留空，自动取第一行。左下方触发串填两个半角等号 ==。
-2. 勾「启用此条」「立即触发」「剪贴板粘贴」，保存。剪贴板模式会覆盖原剪贴板。若只想在一个应用里展开，在「窗口标题」填标题中的固定文字。
-3. 打开记事本，切换到英文半角输入，另起一行打 ==。预期两个等号被替换成正文。要在字母后紧接着展开，请另勾「词内触发」。
+**QuickKeys** 是一款使用 Rust + 原生 Win32 API 构建的 Windows 10 / 11 x64 便携式效率工具，单文件极速启动、零冗余依赖。所有数据保存在程序同目录 `Data/` 中，支持一键迁移，并内置多层桌面安全与隐私保护。
 
-触发串支持 1 到 64 个可见 ASCII 字符，不含空格。留空时只用快捷键或搜索。正文支持中文、表情和多行。触发串匹配的是按键，无法识别中文输入法上屏、粘贴或已存在的文字。尽量选独特的触发串，避免前缀重叠。对有重叠的窗口条件按列表顺序匹配。只在有启用的触发串且全局启用时安装本地按键钩子。只跟踪匹配进度，不记录输入历史。敏感输入前请暂停，软件不能识别所有密码框。
+> 前往 [Releases](https://github.com/Joshliew33/QuickKeys/releases) 下载 `QuickKeys-*-windows-x64.zip`，解压后双击 `QuickKeys.exe` 即可运行。升级旧版时请先退出旧程序，保留 `Data/` 文件夹并替换 `QuickKeys.exe`。数据默认便携明文存储，也可在设置中开启 **本机加密短语库 (DPAPI)**。
 
-## 组合键
+### 核心特性
 
-点击条目右侧「点击设置」或已有组合键，直接按目标组合，如 Ctrl+Shift+K，然后点保存。退格清除，Esc 取消。顶部「搜索」按钮同样可以录制，立即保存，默认 Ctrl+Alt+空格。可用 Ctrl、Alt、Shift、Win 配合字母、数字、空格、F1–F11 或 F13–F24。F1–F11 也可以单独用。Windows 保留或其他软件占用的组合可能无法录制或注册。F12 保留。触发串和快捷键可同时使用。
+- **极速短语展开**：支持 1–64 个可见 ASCII 字符触发串，仅跟踪位掩码状态、不记录输入历史，并支持输入中途按 `Backspace` 回退修正；保存时自动检测重复触发串与立即触发前缀遮蔽。
+- **丰富的动态模板变量**：
+  | 变量 | 作用 |
+  | --- | --- |
+  | `{date}` | 当前日期（`YYYY-MM-DD`） |
+  | `{time}` | 当前时间（`HH:MM`） |
+  | `{time_sec}` | 当前时间含秒（`HH:MM:SS`） |
+  | `{datetime}` | 日期与时间（`YYYY-MM-DD HH:MM`） |
+  | `{weekday}` | 星期（随界面语言自动切换） |
+  | `{date:YYYY/MM/DD}` | 自定义日期/时间格式（支持 `YYYY` `YY` `MM` `DD` `HH` `mm` `ss`） |
+  | `{clipboard}` | 嵌入当前系统剪贴板文本 |
+  | `{cursor}` | 展开后自动将光标移动回该标记位置 |
+- **剪贴板自动恢复与隐私隔离**：剪贴板粘贴模式支持「恢复剪贴板」，粘贴后自动还原原剪贴板文本；写入剪贴板时自动附加 Windows 隐私排除标记，避免短语泄露到 `Win+V` 剪贴板历史或云同步；键盘键入模式支持「Shift+Enter」，避免在聊天应用中误发半句消息。
+- **精准窗口 / 进程过滤与敏感应用保护**：
+  - 单条规则支持窗口标题关键词、进程名（`exe:notepad.exe` 或 `code.exe`）、`!` 排除前缀及逗号/分号多条件（例如 `exe:notepad.exe, !Admin`）。
+  - 默认开启 **敏感应用自动保护**，自动在常见密码管理器及系统凭据提示（KeePass / KeePassXC / 1Password / Bitwarden / Enpass / CredentialUIBroker 等）中静默跳过输入触发；同时支持在设置中自定义全局排除应用列表。
+- **桌面安全与本地加密**：
+  - 支持在设置中开启 **本机加密短语库 (DPAPI)**，使用 Windows DPAPI 对 `Data/library.dat` 及自动备份进行当前账户级本地加密（导出 `.qkeys` 时会提醒以明文导出以便跨机迁移）。
+  - 恢复外部 `.qkeys` 备份时自动扫描并提示包含的可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标时弹出二次确认。
+  - 启动时启用 `LOAD_LIBRARY_SEARCH_SYSTEM32` 防便携目录 DLL 劫持、声明 `asInvoker` 最小权限清单、使用命名 Mutex 保证单实例运行。
+  - 应用内自动更新强制校验 GitHub 官方发布域名与 `SHA256SUMS.txt` 完整 64 位 SHA-256 哈希，校验通过后无临时批处理文件安全热替换并保留 `Data/`。
+- **Spotlight 风格多屏快捷搜索**：默认 `Ctrl+Alt+Space` 唤出，自动在当前活动显示器居中弹出；支持多词分词匹配（名称、正文、触发串、路径/网址、分组）、置顶与常用频次优先排序，以及底部实时单行预览。
+- **分组、置顶与优先级排序**：支持自定义分组筛选、置顶星标（★）以及菜单中一键上移/下移调整条目匹配顺序。
+- **系统集成与定时暂停**：支持开机自启动、启动时静默收起到托盘（`--minimized`）、全局暂停快捷键、托盘定时暂停（5 / 15 分钟自动恢复）以及实时响应 Windows 深浅色切换与跨屏 DPI 变化。
+- **现代原生界面与 4 套旗舰主题**：
+  - 实时高 DPI 矢量极光头部、三层材质层级、浅色柔羽化卡片阴影与深色顶部 1px 镜面高光、输入框柔光 Focus Ring、玻璃质感等宽 Keycap 徽章、4px 自动隐藏悬浮滚动条、迷你窗口主题预览卡与独立圆角 Toast。
+  - 内置 **曜石黑（Obsidian）**、**深海墨（Midnight）**、**暮霭金（Velvet）**、**云瓷白（Porcelain）** 4 套低饱和克制质感主题，并支持实时跟随 Windows 系统深浅色。
+  - 支持简体中文 / 繁體中文 / English 即时切换，以及 `Ctrl + +/-/0`（80%–140%）全局缩放。
 
-在其他应用按搜索快捷键，输入描述或正文关键字。上下选择、回车执行、Esc 取消。搜索只列出已启用且符合当前窗口标题的规则。标题限制为不区分大小写的包含匹配。
+### 主题一览
 
-## 托盘和开关
+| 曜石黑（Obsidian） | 深海墨（Midnight） | 暮霭金（Velvet） | 云瓷白（Porcelain） |
+| :---: | :---: | :---: | :---: |
+| ![Obsidian](assets/dusk.svg) | ![Midnight](assets/tide.svg) | ![Velvet](assets/rose.svg) | ![Porcelain](assets/daylight.svg) |
 
-- 点 × 或「收起到托盘」保留编辑现场。托盘不可用时改为最小化。单击托盘图标恢复，右键打开菜单。再次启动程序也可唤回主窗口。
-- 主窗口顶部或托盘菜单可暂停、恢复。全局暂停会释放热键并停止触发串匹配，重启记住状态。暂停时可继续编辑。
-- 取消「启用此条」后点保存，仅停用该条。它保留在管理列表中，其组合键仍保留在配置里。
-- 彻底退出请点「退出程序」或托盘菜单「退出 QuickKeys」。
+### 常用快捷键
 
-## 发送选项
+- `Ctrl+Alt+Space`：在任意应用中唤出快捷搜索（可在设置中修改）
+- `Ctrl+N` / `Ctrl+S` / `Ctrl+D` / `Ctrl+F`：新建短语 / 保存 / 创建副本 / 查找
+- `Ctrl+,`：打开偏好设置
+- `Ctrl + +` / `Ctrl + -` / `Ctrl + 0`（或 `Ctrl + 滚轮`）：调整全局字号（80%–140%）
 
-|选项|作用|
-|---|---|
-|立即触发|输入完立即展开。关闭后等待空格、标点、Tab 或回车等结束符|
-|区分大小写|按英文大小写精确匹配|
-|手动确认|执行前弹窗确认|
-|删除结束符|等待结束符时，不把结束符附加到正文末尾|
-|词内触发|允许紧跟字母、数字、下划线触发|
-|剪贴板粘贴|覆盖系统剪贴板后发送 Ctrl+V，适合长文本|
-|保留触发串|在触发串后追加正文|
-|原样发送|保留 {date} 和 {time} 字面值，不替换为当前时间|
+### 本地构建
 
-「发送方式」提供键入、粘贴及原样模式。「预览」查看模板展开结果。「更多」可插入换行、制表符、UTF-8 文本文件，复制正文、全选或撤销。编辑完成点保存。键盘输入模式的换行会发送回车，在聊天应用中可能直接发送消息。建议先在记事本验证。文件或网址条目通过搜索或组合键打开，只添加可信目标。
+需要 Rust stable、Windows SDK（`rc.exe`）与 MSVC 构建工具：
 
-## 验证
+```powershell
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo build --release
+```
 
-已在 Linux 上运行 Rust 测试、Clippy 和 Windows x64 交叉编译。已在 Wine 10 检查深色主窗口和快捷搜索窗，Windows 实机待测。系统菜单和文件对话框由 Windows 控制。建议先在记事本测试 == 和自定组合键，再点 ×，通过托盘暂停，确认两种触发都停止，恢复后重试。输入法、高权限窗口、应用自定义快捷键及焦点变化会影响效果。
+---
 
-源码用 Rust 2024。Windows 上安装 Rust stable、Windows SDK 和 C++ 构建工具，在 VS 开发人员命令行确认 rc.exe 可用后执行 cargo test、cargo build --release。rules.txt 是编译时内置示例，运行无需此文件。
+## English
 
-## 0.5 窗口与操作
+**QuickKeys** is a lightweight, native portable text expander and global hotkey launcher for Windows 10 / 11 x64 built with Rust and pure Win32 APIs. It launches instantly, requires zero runtime dependencies, stores all data locally under `Data/`, and includes layered desktop security and privacy protections.
 
-拖动边框或四角调整窗口，双击标题栏最大化或还原。最小内容区为 420 × 300。收起触发选项后，正文区域自动增加高度。设置页可还原窗口大小、记住常规窗口尺寸、置顶、放大正文、关闭界面动画和指定新短语默认使用剪贴板。窗口偏好保存在 library.ui，与短语库分开。
+> Download `QuickKeys-*-windows-x64.zip` from [Releases](https://github.com/Joshliew33/QuickKeys/releases), extract it, and double-click `QuickKeys.exe`. When upgrading, exit the previous version and keep your `Data/` folder. Data is stored in portable plaintext by default, with optional **Windows DPAPI local encryption** available in Preferences.
 
-主窗口快捷键有 Ctrl+N 新建、Ctrl+S 保存、Ctrl+D 为已保存的条目创建副本、Ctrl+F 查找。副本清空热键和触发串，点保存后写入。操作菜单也能复制正文、清空搜索、导出和恢复 .qkeys 短语库。导出只包含已保存的条目、全局启用状态和搜索快捷键，文件未加密。恢复会替换当前库，确认恢复时程序先将当前已保存内容备份为同目录的 library.previous.qkeys，下一次恢复会覆盖这份备份。
+### Key Features
 
-图标资源位于 assets，MSVC 构建使用 rc.exe，GNU 交叉编译使用 x86_64-w64-mingw32-windres，可用 WINDRES_CPP 指定预处理器。
+- **Fast Text Expansion**: Supports 1–64 printable ASCII trigger strings using bitmask matching (no typed keystroke history stored) with `Backspace` state recovery, plus duplicate and instant-trigger prefix overlap detection on save.
+- **Dynamic Template Variables**:
+  | Variable | Description |
+  | --- | --- |
+  | `{date}` | Current date (`YYYY-MM-DD`) |
+  | `{time}` | Current time (`HH:MM`) |
+  | `{time_sec}` | Current time with seconds (`HH:MM:SS`) |
+  | `{datetime}` | Date and time (`YYYY-MM-DD HH:MM`) |
+  | `{weekday}` | Localized day of the week |
+  | `{date:YYYY/MM/DD}` | Custom date/time format (`YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`) |
+  | `{clipboard}` | Inserts current clipboard text |
+  | `{cursor}` | Repositions the caret back to this marker after expansion |
+- **Clipboard Auto-Restore & Privacy Isolation**: Optional clipboard preservation restores your previous clipboard after pasting, while marking clipboard writes with Windows `CanIncludeInClipboardHistory = 0` and `ExcludeClipboardContentFromMonitorProcessing` to prevent leakage into `Win+V` history or cloud sync. Optional `Shift+Enter` mode keeps multi-line snippets safe in chat apps.
+- **Window / Process Filtering & Sensitive App Guard**:
+  - Match rules by window title, executable name (`exe:notepad.exe` or `code.exe`), `!` exclusion prefix, and comma/semicolon-separated conditions (e.g. `exe:notepad.exe, !Admin`).
+  - Built-in **Auto-guard password apps** (enabled by default) automatically pauses text triggers inside common password managers and Windows credential prompts (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, CredentialUIBroker, etc.), alongside a custom global excluded apps list.
+- **Desktop Security & Local Vault Encryption**:
+  - Optional **Encrypt library (DPAPI)** encrypts `Data/library.dat` and automatic backups to the current Windows user account (exporting `.qkeys` warns that exports are plaintext for cross-PC portability).
+  - Restoring `.qkeys` files inspects and highlights any executable/script/external-protocol `open` rules; running high-risk `open` targets triggers an explicit confirmation dialog.
+  - Hardened with `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` anti-DLL-hijacking, an explicit `asInvoker` manifest, and a named single-instance mutex.
+  - Fail-closed in-app auto-updater enforces a strict GitHub Releases HTTPS host allowlist and mandatory 64-hex SHA-256 checksum verification (`SHA256SUMS.txt`) with env-parameterized self-replacement preserving `Data/`.
+- **Multi-Monitor Spotlight Quick Search**: Press `Ctrl+Alt+Space` anywhere to summon a centered popup on the active monitor. Supports multi-term search (name, body, trigger, path/URL, group), pinned & frequency-ranked results, and live single-line preview.
+- **Groups, Pinning & Priority Reordering**: Organize snippets with custom groups, pin favorites (`★`), and move items up/down to control matching priority.
+- **System Integration**: Built-in **Launch at startup**, **Start minimized to tray** (`--minimized`), **Global pause hotkey**, tray **Pause for 5 / 15 min** auto-resume, live Windows Dark/Light theme tracking, and seamless mixed-DPI monitor switching.
+- **Refined Native UI & 4 Flagship Themes**:
+  - Procedural Retina-sharp aurora brand header, 3-tier surface hierarchy, soft feathered light-mode shadows & 1px dark-mode specular highlights, soft accent focus halos, translucent monospace keycap badges, auto-hiding 4px overlay scrollbars, live miniature-window theme cards, and rounded floating toasts.
+  - Four curated low-saturation themes—**Obsidian**, **Midnight**, **Velvet**, and **Porcelain**—plus live **Follow system theme**.
+  - Instant UI language switching (**简体中文 / 繁體中文 / English**) and 80%–140% live zoom.
 
-## 0.7 夜景主题
+### Main Window Shortcuts
 
-| 暮光紫（Dusk） | 极光青（Tide） | 晚霞粉（Rose） |
-| :---: | :---: | :---: |
-| ![暮光紫 Dusk](assets/dusk.svg) | ![极光青 Tide](assets/tide.svg) | ![晚霞粉 Rose](assets/rose.svg) |
+- `Ctrl+Alt+Space`: Open Spotlight quick search from any app (customizable)
+- `Ctrl+N` / `Ctrl+S` / `Ctrl+D` / `Ctrl+F`: New snippet / Save / Duplicate / Find
+- `Ctrl+,`: Open Preferences
+- `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` (or `Ctrl + Wheel`): Zoom UI (80%–140%)
 
-左下角「设置」选择暮光紫、极光青或晚霞粉。主题和窗口偏好保存在 Data/library.ui。左侧可筛选全部、短语、文件（含网址）。首次打开默认选中第一条，新增请点「新建短语」。底栏显示保存状态、字符数和行数。Data/Backups/previous.qkeys 保留上一次保存前的短语库。退出程序后复制整个文件夹即可迁移。
+### Build from Source
 
-## 0.8 界面与快捷操作
+Requires Rust stable, Windows SDK (`rc.exe`), and MSVC Build Tools:
 
-按 Ctrl + 逗号打开设置页，选择主题并调整全局字号。Ctrl 加加号或减号每次调整 10%，范围 80% 到 140%。Ctrl + 0 恢复 100%，也可以按住 Ctrl 滚动鼠标滚轮。系统标题栏和系统对话框的字号由 Windows 管理。
-
-窄窗口可在列表和编辑页之间切换。高度不足时滚动查看下方选项。操作、发送、更多和托盘菜单支持方向键选择、回车确认和 Esc 关闭。发送预览支持滚动和复制。
-
-换电脑前先在托盘退出，再复制整个 QuickKeys 文件夹，包括 Data。外部文件快捷方式需要在新电脑上保留对应路径或重新选择文件。
-
-## 0.9 界面语言
-
-按 Ctrl + 逗号打开设置，点击「语言 / Language」中的简体中文、繁體中文或 English 即时切换。原有短语和快捷键保持不变。语言存入 Data/library.ui。系统文件选择器和系统按钮使用 Windows 的显示语言。调整窗口大小时，程序合并控件重绘以减少闪烁。
+```powershell
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo build --release
+```

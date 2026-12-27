@@ -1,15 +1,23 @@
 use super::*;
 use std::cell::RefCell;
-use windows_sys::Win32::System::{DataExchange::*, Memory::*};
+use windows_sys::Win32::System::{DataExchange::*, Memory::*, Threading::*};
+
 pub const FIRE: u32 = WM_APP + 3;
+
 #[derive(Default)]
 struct State {
     window: usize,
     owner: usize,
     boundary: bool,
+    guard_sensitive: bool,
+    excludes: Vec<String>,
     entries: Vec<(usize, trigger::Options, trigger::Matcher)>,
 }
-thread_local! {static STATE:RefCell<State>=RefCell::new(State::default());}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
 pub struct Listener(HHOOK);
 impl Drop for Listener {
     fn drop(&mut self) {
@@ -20,9 +28,47 @@ impl Drop for Listener {
         }
     }
 }
-pub fn listen(owner: HWND, rules: &[Rule], on: bool) -> Listener {
+
+pub fn process_name(hwnd: HWND) -> String {
+    unsafe {
+        if hwnd.is_null() {
+            return String::new();
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return String::new();
+        }
+        let proc_h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if proc_h.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc_h, 0, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(proc_h);
+        if !ok || len == 0 {
+            return String::new();
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        full.rsplit(['\\', '/'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    }
+}
+
+pub fn listen(
+    owner: HWND,
+    rules: &[Rule],
+    excludes: &[String],
+    guard_sensitive: bool,
+    on: bool,
+) -> Listener {
     let mut s = State {
         owner: owner as usize,
+        guard_sensitive,
+        excludes: excludes.to_vec(),
         ..Default::default()
     };
     if on {
@@ -49,19 +95,39 @@ pub fn listen(owner: HWND, rules: &[Rule], on: bool) -> Listener {
     }
     Listener(hook)
 }
+
 unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
     unsafe {
         if code == 0 && w == WM_KEYDOWN as usize {
             let ev = &*(l as *const KBDLLHOOKSTRUCT);
             if ev.flags & LLKHF_INJECTED == 0 && !matches!(ev.vkCode, 16 | 160 | 161) {
                 let h = GetForegroundWindow();
+                if h.is_null() {
+                    return CallNextHookEx(null_mut(), code, w, l);
+                }
+                let plain = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+                    .iter()
+                    .all(|k| GetAsyncKeyState(*k as i32) >= 0);
+
+                // Allow Backspace to unwind matcher prefix state without storing characters.
+                if ev.vkCode == VK_BACK as u32 && plain {
+                    STATE.with(|cell| {
+                        if let Ok(mut s) = cell.try_borrow_mut()
+                            && s.window == h as usize
+                            && s.owner != h as usize
+                        {
+                            for (_, _, m) in &mut s.entries {
+                                m.backspace();
+                            }
+                        }
+                    });
+                    return CallNextHookEx(null_mut(), code, w, l);
+                }
+
                 let mut state = [0u8; 256];
                 state[16] = (GetAsyncKeyState(VK_SHIFT as i32) >> 8) as u8;
                 state[20] = (GetKeyState(VK_CAPITAL as i32) & 1) as u8;
                 let mut out = [0u16; 8];
-                let plain = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
-                    .iter()
-                    .all(|k| GetAsyncKeyState(*k as i32) >= 0);
                 let printable = GetWindowThreadProcessId(h, null_mut())
                     != GetWindowThreadProcessId(
                         STATE.with(|s| s.borrow().owner as HWND),
@@ -78,6 +144,7 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                         GetKeyboardLayout(GetWindowThreadProcessId(h, null_mut())),
                     ) == 1
                     && matches!(out[0], 9 | 13 | 32..=126);
+
                 let hit = STATE.with(|cell| {
                     let Ok(mut s) = cell.try_borrow_mut() else {
                         return false;
@@ -92,24 +159,37 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                             return false;
                         }
                     }
+                    let st = &mut *s;
                     let c = out[0] as u8;
-                    let boundary = s.boundary;
-                    s.boundary = !c.is_ascii_alphanumeric() && c != b'_';
+                    let boundary = st.boundary;
+                    st.boundary = !c.is_ascii_alphanumeric() && c != b'_';
+                    let mut cached_ctx: Option<(String, String)> = None;
                     let mut found = None;
-                    for (i, o, m) in &mut s.entries {
-                        if let Some((erase, keep)) = m.feed(o, c, boundary)
-                            && (o.window.is_empty() || o.matches(&query(h)))
-                        {
-                            let immediate = o.flags & 1 != 0;
-                            let suffix = if keep { c } else { 0 };
-                            found = Some((*i, erase, suffix, !immediate));
-                            break;
+                    for (i, o, m) in &mut st.entries {
+                        if let Some((erase, keep)) = m.feed(o, c, boundary) {
+                            let need_ctx =
+                                !o.window.is_empty() || !st.excludes.is_empty() || st.guard_sensitive;
+                            let allowed = if need_ctx {
+                                let (title, proc) =
+                                    cached_ctx.get_or_insert_with(|| (query(h), process_name(h)));
+                                !(st.guard_sensitive && trigger::is_sensitive_app(proc))
+                                    && !trigger::is_excluded(proc, title, &st.excludes)
+                                    && o.matches_context(title, proc)
+                            } else {
+                                true
+                            };
+                            if allowed {
+                                let immediate = o.flags & trigger::FLAG_IMMEDIATE != 0;
+                                let suffix = if keep { c } else { 0 };
+                                found = Some((*i, erase, suffix, !immediate));
+                                break;
+                            }
                         }
                     }
                     if let Some((i, n, suffix, suppress)) = found {
-                        s.window = 0;
+                        st.window = 0;
                         return PostMessageW(
-                            s.owner as HWND,
+                            st.owner as HWND,
                             FIRE,
                             (i << 16) | (n << 8) | suffix as usize,
                             h as isize,
@@ -126,6 +206,7 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
         CallNextHookEx(null_mut(), code, w, l)
     }
 }
+
 pub fn key(events: &mut Vec<INPUT>, vk: u16, up: bool) {
     events.push(INPUT {
         r#type: INPUT_KEYBOARD,
@@ -138,33 +219,98 @@ pub fn key(events: &mut Vec<INPUT>, vk: u16, up: bool) {
         },
     })
 }
+
 pub fn tap(events: &mut Vec<INPUT>, vk: u16) {
     key(events, vk, false);
     key(events, vk, true)
 }
+
+pub fn read_clipboard(owner: HWND) -> Option<String> {
+    unsafe {
+        for attempt in 0..3 {
+            if OpenClipboard(owner) != 0 {
+                let mut result = None;
+                let h = GetClipboardData(13);
+                if !h.is_null() {
+                    let ptr = GlobalLock(h as _) as *const u16;
+                    if !ptr.is_null() {
+                        let mut len = 0usize;
+                        while *ptr.add(len) != 0 && len < 2_000_000 {
+                            len += 1;
+                        }
+                        let slice = std::slice::from_raw_parts(ptr, len);
+                        result = Some(String::from_utf16_lossy(slice).replace("\r\n", "\n"));
+                        GlobalUnlock(h as _);
+                    }
+                }
+                CloseClipboard();
+                return result;
+            }
+            if attempt < 2 {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+        }
+        None
+    }
+}
+
 pub fn clipboard(owner: HWND, value: &str) -> bool {
     let buf = wide(&value.replace('\n', "\r\n"));
     unsafe {
-        let mem = GlobalAlloc(GMEM_MOVEABLE, buf.len() * 2);
-        if mem.is_null() {
-            return false;
+        for attempt in 0..3 {
+            if OpenClipboard(owner) != 0 {
+                let mem = GlobalAlloc(GMEM_MOVEABLE, buf.len() * 2);
+                if mem.is_null() {
+                    CloseClipboard();
+                    return false;
+                }
+                let p = GlobalLock(mem);
+                if p.is_null() {
+                    GlobalFree(mem);
+                    CloseClipboard();
+                    return false;
+                }
+                std::ptr::copy_nonoverlapping(buf.as_ptr(), p as *mut u16, buf.len());
+                GlobalUnlock(mem);
+                let ok = EmptyClipboard() != 0 && !SetClipboardData(13, mem).is_null();
+                if ok {
+                    mark_clipboard_private();
+                } else {
+                    GlobalFree(mem);
+                }
+                CloseClipboard();
+                return ok;
+            }
+            if attempt < 2 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
         }
-        let p = GlobalLock(mem);
-        if p.is_null() {
-            GlobalFree(mem);
-            return false;
+        false
+    }
+}
+
+unsafe fn mark_clipboard_private() {
+    unsafe {
+        for name in [
+            w!("ExcludeClipboardContentFromMonitorProcessing"),
+            w!("CanIncludeInClipboardHistory"),
+        ] {
+            let fmt = RegisterClipboardFormatW(name);
+            if fmt != 0 {
+                let mem = GlobalAlloc(GMEM_MOVEABLE, 4);
+                if !mem.is_null() {
+                    let p = GlobalLock(mem);
+                    if !p.is_null() {
+                        std::ptr::write_bytes(p, 0, 4);
+                        GlobalUnlock(mem);
+                        if SetClipboardData(fmt, mem).is_null() {
+                            GlobalFree(mem);
+                        }
+                    } else {
+                        GlobalFree(mem);
+                    }
+                }
+            }
         }
-        std::ptr::copy_nonoverlapping(buf.as_ptr(), p as *mut u16, buf.len());
-        GlobalUnlock(mem);
-        if OpenClipboard(owner) == 0 {
-            GlobalFree(mem);
-            return false;
-        }
-        let ok = EmptyClipboard() != 0 && !SetClipboardData(13, mem).is_null();
-        CloseClipboard();
-        if !ok {
-            GlobalFree(mem);
-        }
-        ok
     }
 }

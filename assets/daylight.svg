@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 328 190" width="328" height="190">
+  <defs>
+    <radialGradient id="g" cx="18%" cy="16%" r="55%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#F5F6F8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="328" height="190" rx="14" fill="#F5F6F8"/>
+  <rect width="328" height="190" rx="14" fill="url(#g)"/>
+  <rect x="0.5" y="0.5" width="327" height="189" rx="13.5" fill="none" stroke="#DFE3EC"/>
+  <rect x="1" y="1" width="104" height="188" rx="13" fill="#EDEFF3"/>
+  <line x1="105" y1="1" x2="105" y2="189" stroke="#DFE3EC"/>
+  <circle cx="18" cy="18" r="3.5" fill="#EF6B6B" opacity="0.85"/>
+  <circle cx="30" cy="18" r="3.5" fill="#E8B95B" opacity="0.85"/>
+  <circle cx="42" cy="18" r="3.5" fill="#56C982" opacity="0.85"/>
+  <rect x="14" y="34" width="78" height="22" rx="6" fill="#E4E5FB" stroke="#A7A8EC"/>
+  <rect x="17" y="40" width="2.5" height="10" rx="1.2" fill="#4F46E5"/>
+  <rect x="25" y="43" width="44" height="4" rx="2" fill="#131722"/>
+  <rect x="16" y="66" width="54" height="4" rx="2" fill="#646E82" opacity="0.5"/>
+  <rect x="16" y="80" width="66" height="4" rx="2" fill="#646E82" opacity="0.35"/>
+  <rect x="16" y="94" width="46" height="4" rx="2" fill="#646E82" opacity="0.28"/>
+  <rect x="120" y="24" width="192" height="114" rx="10" fill="#0B1220" opacity="0.05"/>
+  <rect x="120" y="22" width="192" height="114" rx="10" fill="#FFFFFF" stroke="#DFE3EC"/>
+  <rect x="134" y="36" width="84" height="6" rx="3" fill="#131722"/>
+  <rect x="134" y="52" width="164" height="68" rx="7" fill="#F7F8FA" stroke="#DFE3EC"/>
+  <rect x="146" y="66" width="112" height="4.5" rx="2" fill="#646E82" opacity="0.65"/>
+  <rect x="146" y="79" width="82" height="4.5" rx="2" fill="#646E82" opacity="0.38"/>
+  <rect x="242" y="152" width="70" height="22" rx="7" fill="#4F46E5"/>
+  <text x="16" y="170" font-family="Segoe UI, sans-serif" font-size="11" font-weight="600" fill="#4F46E5">Porcelain</text>
+</svg>

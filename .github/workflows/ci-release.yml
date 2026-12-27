@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
     tags:
       - 'v*'
   pull_request:
@@ -21,10 +22,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Set up MSVC and Windows SDK (rc.exe)
-        uses: ilammy/msvc-dev-cmd@v1
+      - name: Add Windows SDK rc.exe to PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $rc) { throw 'Windows SDK rc.exe not found' }
+          Add-Content -Path $env:GITHUB_PATH -Value $rc.DirectoryName
+          Write-Output "Using rc.exe from $($rc.DirectoryName)"
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -34,7 +43,7 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify resource compiler
+      - name: Verify toolchain
         shell: pwsh
         run: |
           where.exe rc.exe
@@ -42,13 +51,66 @@ jobs:
           cargo --version
 
       - name: Run unit tests
-        run: cargo test --verbose
+        shell: pwsh
+        run: |
+          $out = cargo test --color=never --verbose 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern 'error\[|^error:|FAILED|panicked|-->' | Select-Object -First 30) -join ' || '
+            Write-Output "::error title=cargo test failed::$err"
+            exit $code
+          }
 
       - name: Run Clippy lints
-        run: cargo clippy --all-targets
+        shell: pwsh
+        run: |
+          $out = cargo clippy --color=never --all-targets -- -D warnings 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern 'error\[|^error:|^warning:|-->' | Select-Object -First 30) -join ' || '
+            Write-Output "::error title=clippy failed::$err"
+            exit $code
+          }
 
       - name: Build release binary
-        run: cargo build --release --verbose
+        shell: pwsh
+        run: |
+          $out = cargo build --color=never --release --verbose 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $err = ($out | Select-String -Pattern 'error\[|^error:|-->' | Select-Object -First 30) -join ' || '
+            Write-Output "::error title=build failed::$err"
+            exit $code
+          }
+
+      - name: Sign release binary (optional Authenticode)
+        if: ${{ env.HAS_CERT == 'true' }}
+        shell: pwsh
+        env:
+          HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+          CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PWD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          TS_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw 'Windows SDK signtool.exe not found' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          $ts = if ($env:TS_URL) { $env:TS_URL } else { 'http://timestamp.digicert.com' }
+          try {
+            [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+            & $signtool.FullName sign /f $pfx /p $env:CERT_PWD /fd SHA256 /tr $ts /td SHA256 target\release\quickkeys.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool.FullName verify /pa /v target\release\quickkeys.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Force $pfx -ErrorAction SilentlyContinue
+          }
 
       - name: Package Windows x64 portable archive
         shell: pwsh
@@ -73,7 +135,7 @@ jobs:
           Get-ChildItem dist | Format-Table Name, Length -AutoSize
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: quickkeys-windows-x64
           path: dist/*
@@ -89,10 +151,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           name: quickkeys-windows-x64
           path: dist
@@ -108,9 +170,25 @@ jobs:
           $notes = @"
           ## QuickKeys $tag (Windows x64 Portable)
 
-          - **Portable ZIP**: 解压后双击 ``QuickKeys.exe`` 即可运行，数据保存在同目录 ``Data/`` 文件夹中。
-          - **SHA256SUMS.txt**: 包含本次发布产物的 SHA-256 校验值。
-          - **CI Verified**: 已在 GitHub Actions ``windows-latest`` 环境通过 ``cargo test`` 与 ``cargo build --release``。
+          ### 简体中文
+          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。升级旧版时请先退出旧程序并保留 ``Data/``。
+          - **主要更新**：
+            - **全新视觉与 4 套旗舰主题**：重构为低饱和高质感原生 Win32 界面，提供 **曜石黑（Obsidian）**、**深海墨（Midnight）**、**暮霭金（Velvet）**、**云瓷白（Porcelain）** 4 套主题、实时跟随 Windows 深浅色、高 DPI 矢量极光头部、迷你窗口主题预览卡、浅色卡片柔阴影 / 深色顶部 1px 高光、输入框柔光聚焦环、玻璃等宽键帽、4px 自动隐藏悬浮滚动条与独立圆角 Toast
+            - **桌面安全与隐私加固**：新增敏感应用自动保护（默认在 KeePass / 1Password / Bitwarden / 系统凭据框中跳过触发）、可选本机 DPAPI 短语库加密、阻止短语进入 Windows `Win+V` 剪贴板历史与云同步、高风险「打开文件/网址」与 `.qkeys` 恢复安全提示、防 DLL 劫持（`LOAD_LIBRARY_SEARCH_SYSTEM32`）、`asInvoker` 清单与命名 Mutex 单实例锁
+            - **Fail-Closed 应用内更新**：强制校验 GitHub 官方发布域名与 `SHA256SUMS.txt` 完整 SHA-256 哈希，安全热替换并完整保留 `Data/`
+            - **核心效率升级**：新增 `{cursor}`、`{clipboard}`、`{datetime}`、`{time_sec}`、`{weekday}`、`{date:YYYY/MM/DD}` 模板变量、剪贴板自动恢复、聊天 `Shift+Enter` 换行、进程过滤（`exe:` / `!` 排除）、退格回退与前缀冲突提示、多屏 Spotlight 快捷搜索（含实时预览、置顶与频次排序）、分组与优先级排序、开机自启动、静默托盘（`--minimized`）及全局/定时暂停
+          - **校验与验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
+
+          ---
+
+          ### English
+          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. When upgrading, exit the previous instance and keep ``Data/``.
+          - **Highlights**:
+            - **Refined Native UI & 4 Flagship Themes**: Low-saturation native Win32 redesign featuring **Obsidian**, **Midnight**, **Velvet**, and **Porcelain** themes, live Windows theme tracking, procedural high-DPI aurora header, live miniature-window theme cards, feathered light shadows / 1px dark specular highlights, focus halos, glass monospace keycaps, auto-hiding 4px overlay scrollbars, and rounded floating toasts
+            - **Security & Privacy Hardening**: Default-on sensitive app auto-guard (KeePass / 1Password / Bitwarden / Windows credential prompts), opt-in Windows DPAPI local library encryption, Windows Clipboard History (`Win+V`) & Cloud Sync exclusion, `.qkeys` import & high-risk `open` target confirmation, `LOAD_LIBRARY_SEARCH_SYSTEM32` anti-DLL-hijacking, `asInvoker` manifest, and named single-instance mutex
+            - **Fail-Closed In-App Updater**: Strict GitHub Releases HTTPS host allowlist and mandatory 64-hex SHA-256 verification via ``SHA256SUMS.txt`` with safe self-replacement preserving ``Data/``
+            - **Core Productivity Expansion**: ``{cursor}``, ``{clipboard}``, ``{datetime}``, ``{time_sec}``, ``{weekday}``, and custom ``{date:YYYY/MM/DD}`` templates; clipboard auto-restore & chat-safe ``Shift+Enter``; process filtering (``exe:`` / ``!`` exclusions); Backspace matcher recovery & prefix conflict alerts; active-monitor Spotlight search with preview, pinning, frequency ranking, custom groups, and reordering; launch at startup, ``--minimized``, and global/timed pause
+          - **Verification**: Checksums included in ``SHA256SUMS.txt``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'
           [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))

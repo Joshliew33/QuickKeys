@@ -1,9 +1,79 @@
 use super::*;
-use std::{fs, io::Write, path::PathBuf};
-use windows_sys::Win32::{System::LibraryLoader::GetModuleHandleW, UI::Controls::Dialogs::*};
+use std::{fs, path::PathBuf};
+use windows_sys::Win32::{
+    System::{LibraryLoader::GetModuleHandleW, Registry::*},
+    UI::Controls::Dialogs::*,
+};
+
 pub static RESTART: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub const RECREATE: u32 = WM_APP + 4;
 pub const EVENT: u32 = WM_APP + 1;
+
+const RUN_SUBKEY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_VALUE: *const u16 = w!("QuickKeys");
+
+fn autostart_enabled() -> bool {
+    unsafe {
+        let mut key: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, 0, KEY_READ, &mut key) != 0 {
+            return false;
+        }
+        let mut size: u32 = 0;
+        let ok = RegQueryValueExW(
+            key,
+            RUN_VALUE,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut size,
+        ) == 0;
+        RegCloseKey(key);
+        ok && size > 2
+    }
+}
+
+fn set_autostart(enable: bool) -> Result<(), String> {
+    unsafe {
+        let mut key: HKEY = null_mut();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            RUN_SUBKEY,
+            0,
+            null(),
+            0,
+            KEY_WRITE,
+            null(),
+            &mut key,
+            null_mut(),
+        ) != 0
+        {
+            return Err(crate::lang::tr("无法修改开机自启动设置").into());
+        }
+        let res = if enable {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let cmd = format!("\"{}\" --minimized", exe.display());
+            let buf = wide(&cmd);
+            RegSetValueExW(
+                key,
+                RUN_VALUE,
+                0,
+                REG_SZ,
+                buf.as_ptr().cast(),
+                (buf.len() * 2) as u32,
+            )
+        } else {
+            let code = RegDeleteValueW(key, RUN_VALUE);
+            if code == 2 { 0 } else { code }
+        };
+        RegCloseKey(key);
+        if res == 0 {
+            Ok(())
+        } else {
+            Err(crate::lang::tr("无法修改开机自启动设置").into())
+        }
+    }
+}
+
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     unsafe {
         if m != 0 && m == RESTART.load(std::sync::atomic::Ordering::Relaxed) {
@@ -21,7 +91,31 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             PostMessageW(h, EVENT, 94, 0);
             return 0;
         }
+        if m == WM_TIMER && w == 95 {
+            KillTimer(h, 95);
+            PostMessageW(h, EVENT, 123, 0);
+            return 0;
+        }
         match m {
+            WM_SETTINGCHANGE => {
+                PostMessageW(h, EVENT, 125, 0);
+                0
+            }
+            WM_DPICHANGED => {
+                let suggested = &*(l as *const RECT);
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                night::sync_dpi(h);
+                PostMessageW(h, EVENT, 126, 0);
+                0
+            }
             WM_GETMINMAXINFO => {
                 let mut a = RECT {
                     left: 0,
@@ -78,6 +172,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
         }
     }
 }
+
 pub struct Panel {
     pub win: HWND,
     filter: HWND,
@@ -87,6 +182,8 @@ pub struct Panel {
     shortcut: Option<u16>,
     pub on: bool,
     pub launcher: u16,
+    pub pause_key: Option<u16>,
+    pub excludes: Vec<String>,
     pub capture: usize,
     body: HWND,
     status: HWND,
@@ -94,23 +191,43 @@ pub struct Panel {
     baseline: (String, String, Option<u16>, bool, trigger::Options),
     hits: Vec<usize>,
     index: Option<usize>,
+    group_filter: String,
+    cached_groups: Vec<String>,
     data: String,
     path: PathBuf,
     labels: Vec<(HWND, &'static str)>,
     prefs: u32,
+    encrypted: bool,
 }
+
 fn set(h: HWND, s: &str) {
     unsafe {
         SetWindowTextW(h, wide(s).as_ptr());
     }
 }
+
 pub fn alert(h: HWND, s: &str) {
     unsafe {
         MessageBoxW(h, wide(s).as_ptr(), w!("QuickKeys"), MB_ICONWARNING);
     }
 }
+
 impl Panel {
-    pub fn new(data: String, path: PathBuf, rules: &[Rule]) -> Self {
+    pub fn list_hwnd(&self) -> HWND {
+        self.list
+    }
+
+    pub fn sensitive_guard(&self) -> bool {
+        self.prefs & (1 << 18) == 0
+    }
+
+    pub fn new(
+        data: String,
+        path: PathBuf,
+        rules: &[Rule],
+        cli_minimized: bool,
+        encrypted: bool,
+    ) -> Self {
         unsafe {
             let instance = GetModuleHandleW(null());
             let class = w!("QuickKeysPanel");
@@ -128,15 +245,15 @@ impl Panel {
             let mut area = RECT {
                 left: 0,
                 top: 0,
-                right: 1120,
-                bottom: 752,
+                right: 1140,
+                bottom: 760,
             };
             AdjustWindowRect(&mut area, style, 0);
             let win = CreateWindowExW(
-                WS_EX_COMPOSITED,
+                0,
                 class,
                 wide(crate::lang::tr("QuickKeys   ·   快捷短语")).as_ptr(),
-                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                style,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 area.right - area.left,
@@ -147,7 +264,9 @@ impl Panel {
                 null(),
             );
             assert!(!win.is_null());
+            night::sync_dpi(win);
             night::title(win);
+
             let labels = std::cell::RefCell::new(Vec::new());
             let add = |id: usize, c, t: &'static str, x, y, width, height, style: u32| {
                 let h = CreateWindowExW(
@@ -204,13 +323,15 @@ impl Panel {
                     WS_TABSTOP | ES_AUTOHSCROLL as u32,
                 )
             };
+
             for (id, label) in [
                 (91, "简体中文"),
                 (92, "繁體中文"),
                 (93, "English"),
-                (80, "暮光紫"),
-                (81, "极光青"),
-                (82, "晚霞粉"),
+                (80, "曜石黑"),
+                (81, "深海墨"),
+                (82, "暮霭金"),
+                (79, "云瓷白"),
                 (83, "返回"),
                 (84, "－"),
                 (85, "100%"),
@@ -223,10 +344,36 @@ impl Panel {
                 (54, "窗口置顶"),
                 (55, "额外放大正文"),
                 (56, "默认剪贴板粘贴"),
+                (58, "粘贴后默认恢复剪贴板"),
+                (66, "跟随系统深浅色"),
+                (67, "启动时收起到托盘"),
+                (68, "开机自启动"),
+                (78, "敏感应用自动保护"),
+                (119, "本机加密短语库 (DPAPI)"),
                 (57, "还原窗口大小"),
+                (69, "暂停快捷键"),
+                (74, "应用排除"),
+                (48, "检查更新"),
+                (49, "发布页"),
             ] {
                 button(id, label, 0, 0, 100);
             }
+            let ver_ctrl = add(25, w!("STATIC"), "", 0, 0, 200, 36, 0x4200);
+            set(
+                ver_ctrl,
+                &format!(
+                    "QuickKeys v{}  (Windows x64)  ·  {}",
+                    updater::VERSION,
+                    crate::lang::tr("便携版")
+                ),
+            );
+            let exclude_field = field(24, 0, 0, 200);
+            SendMessageW(
+                exclude_field,
+                0x1501,
+                0,
+                wide(crate::lang::tr("例如 keepass.exe, 1password.exe")).as_ptr() as isize,
+            );
             button(90, "复制全文", 0, 0, 120);
             let preview = add(
                 95,
@@ -238,21 +385,17 @@ impl Panel {
                 100,
                 WS_TABSTOP | WS_VSCROLL | (ES_READONLY | ES_MULTILINE | ES_AUTOVSCROLL) as u32,
             );
-            windows_sys::Win32::UI::Controls::SetWindowTheme(
-                preview,
-                w!("DarkMode_Explorer"),
-                null(),
-            );
             button(50, "设置", 235, 19, 71);
             button(51, "操作", 164, 19, 64);
             button(15, "搜索快捷键", 540, 21, 238);
             button(16, "启用", 790, 21, 174);
+            button(17, "置顶", 680, 21, 74);
             button(13, "托盘", 22, 614, 150);
             button(14, "退出", 184, 614, 122);
             button(1, "新建短语", 18, 160, 142);
             button(2, "文件或网址", 168, 160, 142);
-            for (i, t) in ["全部", "短语", "文件"].iter().enumerate() {
-                button(70 + i, t, 18 + i as i32 * 98, 205, 96);
+            for (i, t) in ["全部", "短语", "文件", "分组"].iter().enumerate() {
+                button(70 + i, t, 18 + i as i32 * 74, 205, 72);
             }
             let filter = field(3, 52, 119, 195);
             SendMessageW(
@@ -270,7 +413,6 @@ impl Panel {
                 284,
                 432,
                 WS_TABSTOP
-                    | WS_VSCROLL
                     | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED)
                         as u32,
             );
@@ -288,9 +430,28 @@ impl Panel {
             let name = field(5, 372, 120, 318);
             let key = button(6, "未设置", 724, 113, 240);
             button(20, "启用此条", 844, 471, 120);
-            field(21, 372, 424, 188);
-            field(22, 660, 424, 292);
-            button(44, "收起选项  −", 490, 471, 102);
+            let f_trig = field(21, 372, 424, 188);
+            let f_win = field(22, 660, 424, 292);
+            let f_grp = field(23, 660, 424, 160);
+            SendMessageW(
+                f_trig,
+                0x1501,
+                0,
+                wide(crate::lang::tr("例如 ==")).as_ptr() as isize,
+            );
+            SendMessageW(
+                f_win,
+                0x1501,
+                0,
+                wide(crate::lang::tr("留空不限，支持 exe:进程")).as_ptr() as isize,
+            );
+            SendMessageW(
+                f_grp,
+                0x1501,
+                0,
+                wide(crate::lang::tr("如 工作 / 代码")).as_ptr() as isize,
+            );
+            button(44, "更多选项 ▾", 490, 471, 102);
             button(45, "发送", 614, 342, 122);
             for (i, t) in [
                 "立即触发",
@@ -301,6 +462,8 @@ impl Panel {
                 "剪贴板粘贴",
                 "保留触发串",
                 "原样发送",
+                "恢复剪贴板",
+                "Shift+Enter",
             ]
             .iter()
             .enumerate()
@@ -308,9 +471,9 @@ impl Panel {
                 button(
                     30 + i,
                     t,
-                    360 + (i % 4) as i32 * 155,
-                    512 + (i / 4) as i32 * 38,
-                    146,
+                    360 + (i % 5) as i32 * 120,
+                    512 + (i / 5) as i32 * 38,
+                    118,
                 );
             }
             let body = add(
@@ -324,28 +487,34 @@ impl Panel {
                 WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
             );
             SendMessageW(body, 0xc5, 1_000_000, 0);
-            windows_sys::Win32::UI::Controls::SetWindowTheme(body, w!("DarkMode_Explorer"), null());
-            night::scroll(body);
-            night::scroll(list);
-            button(8, "日期", 360, 342, 106);
-            button(9, "时间", 476, 342, 106);
+            let mgn = ((night::px(6) as usize) << 16) | (night::px(6) as usize);
+            SendMessageW(body, 0x00d3, 3, mgn as isize);
+            SendMessageW(preview, 0x00d3, 3, mgn as isize);
+            button(8, "日期", 360, 342, 86);
+            button(9, "时间", 456, 342, 86);
+            button(46, "光标", 552, 342, 86);
+            button(47, "剪贴板", 648, 342, 86);
             button(10, "选择文件…", 360, 342, 160);
-            button(40, "预览", 746, 342, 104);
-            button(41, "更多", 860, 342, 104);
+            button(40, "预览", 746, 342, 86);
+            button(41, "更多", 842, 342, 86);
             button(42, "取消修改", 728, 614, 102);
             button(11, "删除", 654, 614, 68);
             button(12, "保存", 840, 614, 124);
             add(97, w!("STATIC"), "", 360, 610, 286, 21, 0);
             let status = add(98, w!("STATIC"), "", 360, 610, 286, 56, 0);
-            let (on, launcher) = keys::settings(&data);
+
+            let (on, launcher, pause_key) = keys::settings_ext(&data);
+            let excludes = keys::excludes(&data);
+            set(exclude_field, &excludes.join(", "));
             let saved = fs::read_to_string(path.with_extension("ui")).unwrap_or_default();
             let mut vals = saved
                 .split_whitespace()
                 .filter_map(|s| s.parse::<u32>().ok());
-            let prefs = vals.next().unwrap_or(3);
+            let prefs = vals.next().unwrap_or(3 | 128);
             let mut p = Self {
                 labels: labels.into_inner(),
                 prefs,
+                encrypted,
                 win,
                 filter,
                 list,
@@ -354,6 +523,8 @@ impl Panel {
                 shortcut: None,
                 on,
                 launcher,
+                pause_key,
+                excludes,
                 capture: 0,
                 body,
                 status,
@@ -361,15 +532,22 @@ impl Panel {
                 baseline: Default::default(),
                 hits: vec![],
                 index: None,
+                group_filter: String::new(),
+                cached_groups: Vec::new(),
                 data,
                 path,
             };
             night::reflow(win);
             p.apply();
+            night::scroll(preview);
+            night::scroll(body);
+            night::scroll(list);
             if prefs & 2 != 0
                 && let (Some(w), Some(h)) = (vals.next(), vals.next())
             {
                 p.resize(w as i32, h as i32);
+            } else {
+                p.resize(night::px(1140), night::px(760));
             }
             p.buttons();
             p.refresh(rules);
@@ -378,18 +556,43 @@ impl Panel {
                 first,
                 first.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
             );
-            ShowWindow(win, SW_SHOW);
-            night::reflow(win);
-            SetFocus(if rules.is_empty() || night::narrow(win) {
-                body
-            } else {
-                list
-            });
+            let start_hidden = cli_minimized || (prefs & (1 << 17) != 0);
+            if !start_hidden {
+                ShowWindow(win, SW_SHOW);
+                night::reflow(win);
+                SetFocus(if rules.is_empty() || night::narrow(win) {
+                    body
+                } else {
+                    list
+                });
+            }
             p
         }
     }
+
+    fn collect_groups(rules: &[Rule]) -> Vec<String> {
+        let mut out = Vec::new();
+        for r in rules {
+            let g = r.opts.group.trim();
+            if !g.is_empty() && !out.iter().any(|x: &String| x.eq_ignore_ascii_case(g)) {
+                out.push(g.to_owned());
+            }
+        }
+        out
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.snapshot() != self.baseline
+    }
+
     fn refresh(&mut self, rules: &[Rule]) {
-        self.hits = refresh(rules, &query(self.filter), self.list, None);
+        let dirty_idx = if self.is_dirty() { self.index } else { None };
+        let gf = if self.group_filter.is_empty() {
+            None
+        } else {
+            Some(self.group_filter.as_str())
+        };
+        self.hits = refresh(rules, &query(self.filter), self.list, None, gf, dirty_idx);
         unsafe {
             night::update(self.win, |v| v.empty = self.hits.is_empty(), false);
             let selected = GetWindowLongPtrW(self.list, GWLP_USERDATA);
@@ -404,7 +607,7 @@ impl Panel {
                 set(
                     h,
                     &format!(
-                        "{}  {}",
+                        "{} {}",
                         [
                             crate::lang::tr("全部"),
                             crate::lang::tr("短语"),
@@ -413,11 +616,28 @@ impl Panel {
                         counts[i as usize]
                     ),
                 );
-                SetWindowLongPtrW(h, GWLP_USERDATA, (i as isize == selected) as isize);
+                SetWindowLongPtrW(
+                    h,
+                    GWLP_USERDATA,
+                    (i as isize == selected && self.group_filter.is_empty()) as isize,
+                );
                 windows_sys::Win32::Graphics::Gdi::InvalidateRect(h, null(), 0);
             }
-        }
-        unsafe {
+            let grp_btn = self.ctrl(73);
+            let grp_label = if !self.group_filter.is_empty() {
+                format!("#{}", self.group_filter)
+            } else if selected == 3 {
+                crate::lang::tr("★ 置顶").to_owned()
+            } else {
+                crate::lang::tr("分组 ▾").to_owned()
+            };
+            set(grp_btn, &grp_label);
+            SetWindowLongPtrW(
+                grp_btn,
+                GWLP_USERDATA,
+                (selected == 3 || !self.group_filter.is_empty()) as isize,
+            );
+            windows_sys::Win32::Graphics::Gdi::InvalidateRect(grp_btn, null(), 0);
             SendMessageW(
                 self.list,
                 LB_SETCURSEL,
@@ -429,19 +649,33 @@ impl Panel {
             );
         }
     }
+
     fn ctrl(&self, id: i32) -> HWND {
         unsafe { GetDlgItem(self.win, id) }
     }
+
     fn checked(&self, id: i32) -> bool {
         unsafe { GetWindowLongPtrW(self.ctrl(id), GWLP_USERDATA) != 0 }
     }
+
     fn options(&self) -> trigger::Options {
+        let mut flags: u16 = 0;
+        for i in 0..10 {
+            if self.checked(30 + i) {
+                flags |= 1 << i;
+            }
+        }
+        if self.checked(17) {
+            flags |= trigger::FLAG_PINNED;
+        }
         trigger::Options {
-            flags: (0..8).fold(0, |v, i| v | ((self.checked(30 + i) as u8) << i)),
+            flags,
             string: query(self.ctrl(21)),
             window: query(self.ctrl(22)),
+            group: query(self.ctrl(23)).trim().to_owned(),
         }
     }
+
     fn snapshot(&self) -> (String, String, Option<u16>, bool, trigger::Options) {
         (
             query(self.name),
@@ -451,6 +685,7 @@ impl Panel {
             self.options(),
         )
     }
+
     pub fn buttons(&self) {
         set(
             self.key,
@@ -463,8 +698,19 @@ impl Panel {
             self.ctrl(15),
             &match crate::lang::index() {
                 1 => format!("搜索   {}", keys::label(self.launcher)),
-                2 => format!("Search   {}", keys::label(self.launcher)),
+                2 => format!("Search  {}", keys::label(self.launcher)),
                 _ => format!("搜索   {}", keys::label(self.launcher)),
+            },
+        );
+        set(
+            self.ctrl(69),
+            &match self.pause_key {
+                Some(k) => match crate::lang::index() {
+                    1 => format!("暫停鍵   {}", keys::label(k)),
+                    2 => format!("Pause   {}", keys::label(k)),
+                    _ => format!("暂停键   {}", keys::label(k)),
+                },
+                None => crate::lang::tr("设置暂停快捷键").to_owned(),
             },
         );
         set(
@@ -475,49 +721,62 @@ impl Panel {
                 crate::lang::tr("已暂停")
             },
         );
+        set(
+            self.ctrl(17),
+            if self.checked(17) {
+                crate::lang::tr("★ 置顶")
+            } else {
+                crate::lang::tr("☆ 置顶")
+            },
+        );
     }
+
     fn persist(&mut self, data: String) -> Result<(), String> {
         let backup = self.path.with_file_name("Backups").join("previous.qkeys");
-        fs::write(backup, &self.data).map_err(|e| match crate::lang::index() {
-            1 => format!("備份失敗：{e}"),
-            2 => format!("Backup failed. {e}"),
-            _ => format!("备份失败：{e}"),
+        vault::write_backup(&backup, &self.data, self.encrypted).map_err(|e| {
+            match crate::lang::index() {
+                1 => format!("備份失敗：{e}"),
+                2 => format!("Backup failed. {e}"),
+                _ => format!("备份失败：{e}"),
+            }
         })?;
-        let tmp = self
-            .path
-            .with_extension(format!("{}.tmp", std::process::id()));
-        let save = || -> std::io::Result<()> {
-            let mut f = fs::File::create_new(&tmp)?;
-            f.write_all(data.as_bytes())?;
-            f.sync_all()?;
-            drop(f);
-            fs::rename(&tmp, &self.path)
-        };
-        save().map_err(|e| match crate::lang::index() {
-            1 => format!("無法保存。{e}"),
-            2 => format!("Save failed. {e}"),
-            _ => format!("无法保存。{e}"),
+        vault::write_atomic(&self.path, &data, self.encrypted).map_err(|e| {
+            match crate::lang::index() {
+                1 => format!("無法保存。{e}"),
+                2 => format!("Save failed. {e}"),
+                _ => format!("无法保存。{e}"),
+            }
         })?;
         self.data = data;
         Ok(())
     }
+
     pub fn record(&mut self, k: Option<u16>, rules: &[Rule]) -> Result<(), String> {
         let mode = std::mem::take(&mut self.capture);
+        night::set_capture(0);
         self.buttons();
         set(self.status, "");
-        if let Some(key) = k
-            && (rules
+        if let Some(key) = k {
+            let rule_dup = rules
                 .iter()
                 .enumerate()
-                .any(|(i, r)| r.key == k && (mode == 15 || Some(i) != self.index))
-                || mode == 6 && key == self.launcher)
-        {
-            return Err(crate::lang::tr("该组合键已在使用，请换一个。").into());
+                .any(|(i, r)| r.key == k && (mode != 6 || Some(i) != self.index));
+            let global_dup = (mode == 6 && (key == self.launcher || Some(key) == self.pause_key))
+                || (mode == 15 && Some(key) == self.pause_key)
+                || (mode == 69 && key == self.launcher);
+            if rule_dup || global_dup {
+                return Err(crate::lang::tr("该组合键已在使用，请换一个。").into());
+            }
         }
         if mode == 15 {
             let key = k.ok_or(crate::lang::tr("搜索快捷键不能为空"))?;
-            self.persist(keys::update(&self.data, self.on, key))?;
+            self.persist(keys::update_ext(&self.data, self.on, key, self.pause_key))?;
             self.launcher = key;
+            night::toast(self.win, crate::lang::tr("搜索快捷键已更新。"), false);
+        } else if mode == 69 {
+            self.persist(keys::update_ext(&self.data, self.on, self.launcher, k))?;
+            self.pause_key = k;
+            night::toast(self.win, crate::lang::tr("暂停快捷键已更新。"), false);
         } else {
             self.shortcut = k;
             self.stats();
@@ -526,8 +785,9 @@ impl Panel {
         self.buttons();
         Ok(())
     }
+
     fn discard(&self) -> bool {
-        self.snapshot() == self.baseline
+        !self.is_dirty()
             || unsafe {
                 MessageBoxW(
                     self.win,
@@ -537,20 +797,29 @@ impl Panel {
                 ) == IDYES
             }
     }
+
     fn open(&self) -> bool {
         query(self.kind) == crate::lang::tr("文件或网址")
     }
+
     fn load(&mut self, item: Option<(usize, &Rule)>, open: bool) {
         self.index = item.map(|v| v.0);
         self.shortcut = item.and_then(|(_, r)| r.key);
         let mut opts = item.map(|(_, r)| r.opts.clone()).unwrap_or_default();
-        if item.is_none() && !open && self.prefs & 16 != 0 {
-            opts.flags |= 32;
+        if item.is_none() && !open {
+            if self.prefs & 16 != 0 {
+                opts.flags |= trigger::FLAG_PASTE;
+            }
+            if self.prefs & 128 != 0 {
+                opts.flags |= trigger::FLAG_RESTORE_CLIP;
+            }
         }
         set(self.ctrl(21), &opts.string);
         set(self.ctrl(22), &opts.window);
+        set(self.ctrl(23), &opts.group);
         night::toggle(self.ctrl(20), item.is_none_or(|(_, r)| r.enabled));
-        for i in 0..8 {
+        night::toggle(self.ctrl(17), opts.flags & trigger::FLAG_PINNED != 0);
+        for i in 0..10 {
             night::toggle(self.ctrl(30 + i), opts.flags & (1 << i) != 0);
         }
         self.buttons();
@@ -558,7 +827,6 @@ impl Panel {
         let mut body = "";
         if let Some((_, r)) = item {
             name = &r.name;
-
             body = match &r.action {
                 Action::Open(s) | Action::Text(s) => s,
             };
@@ -574,17 +842,15 @@ impl Panel {
             },
         );
         unsafe {
-            {
-                SendMessageW(
-                    self.list,
-                    LB_SETCURSEL,
-                    self.hits
-                        .iter()
-                        .position(|i| Some(*i) == self.index)
-                        .unwrap_or(usize::MAX),
-                    0,
-                );
-            }
+            SendMessageW(
+                self.list,
+                LB_SETCURSEL,
+                self.hits
+                    .iter()
+                    .position(|i| Some(*i) == self.index)
+                    .unwrap_or(usize::MAX),
+                0,
+            );
             night::update(
                 self.win,
                 |v| {
@@ -609,6 +875,7 @@ impl Panel {
             },
         );
     }
+
     fn line(&self) -> Result<String, String> {
         let body = query(self.body).replace("\r\n", "\n");
         if body.trim().is_empty() {
@@ -653,6 +920,7 @@ impl Panel {
         };
         Ok(format!("{k}|{name}|{kind}:{}|{value}", opts.store()))
     }
+
     fn stats(&self) {
         let snap = self.snapshot();
         let n = snap.1.chars().filter(|c| !matches!(c, '\r' | '\n')).count();
@@ -681,6 +949,27 @@ impl Panel {
             },
         );
     }
+
+    fn apply_pause(&mut self, on: bool, timer_ms: Option<u32>) -> Result<bool, String> {
+        unsafe {
+            KillTimer(self.win, 95);
+        }
+        self.persist(keys::update_ext(
+            &self.data,
+            on,
+            self.launcher,
+            self.pause_key,
+        ))?;
+        self.on = on;
+        self.buttons();
+        if let Some(ms) = timer_ms {
+            unsafe {
+                SetTimer(self.win, 95, ms, None);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn event(&mut self, w: usize, rules: &mut Vec<Rule>) -> Result<bool, String> {
         let id = w & 65535;
         let code = w >> 16;
@@ -688,7 +977,9 @@ impl Panel {
             self.stats();
             return Ok(false);
         }
-        if matches!(id,1|2|4..=12|20..=22|30..=37|42|45|61|64) || code == EN_CHANGE as usize {
+        if matches!(id, 1 | 2 | 4..=12 | 17 | 20..=23 | 30..=39 | 42 | 45..=47 | 61 | 64)
+            || code == EN_CHANGE as usize
+        {
             unsafe {
                 SetTimer(self.win, 94, 100, None);
             }
@@ -698,7 +989,7 @@ impl Panel {
                 91..=93 => {
                     use crate::lang::{index, select, tr};
                     let file = self.open();
-                    let folded = query(self.ctrl(44)) == tr("展开选项  ＋");
+                    let expanded = query(self.ctrl(44)) == tr("收起选项 ▴");
                     let old = index();
                     select(id - 91);
                     if let Err(e) = self.save_ui() {
@@ -708,8 +999,8 @@ impl Panel {
                     for &(h, label) in &self.labels {
                         set(h, tr(label));
                     }
-                    if folded {
-                        set(self.ctrl(44), tr("展开选项  ＋"));
+                    if expanded {
+                        set(self.ctrl(44), tr("收起选项 ▴"));
                     }
                     set(
                         self.kind,
@@ -720,16 +1011,38 @@ impl Panel {
                         },
                     );
                     set(self.win, tr("QuickKeys   ·   快捷短语"));
-                    SendMessageW(
-                        self.filter,
-                        0x1501,
-                        0,
-                        wide(tr("搜索短语库")).as_ptr() as isize,
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  (Windows x64)  ·  {}",
+                            updater::VERSION,
+                            tr("便携版")
+                        ),
                     );
+                    if let Some(info) = updater::cached_release() {
+                        set(
+                            self.ctrl(49),
+                            &format!("{} {}", tr("立即更新"), info.tag),
+                        );
+                    }
+                    for (cid, hint) in [
+                        (3, "搜索短语库"),
+                        (21, "例如 =="),
+                        (22, "留空不限，支持 exe:进程"),
+                        (23, "如 工作 / 代码"),
+                        (24, "例如 keepass.exe, 1password.exe"),
+                    ] {
+                        SendMessageW(
+                            self.ctrl(cid),
+                            0x1501,
+                            0,
+                            wide(tr(hint)).as_ptr() as isize,
+                        );
+                    }
                     self.buttons();
                     self.stats();
                     self.refresh(rules);
-                    set(self.status, tr("设置已保存。"));
+                    night::toast(self.win, tr("设置已保存。"), false);
                     night::reflow(self.win);
                 }
                 50 => {
@@ -761,7 +1074,7 @@ impl Panel {
                         _ => 100,
                     }
                     .clamp(80, 140);
-                    self.prefs = (self.prefs & 255) | ((z as u32) << 8);
+                    self.prefs = (self.prefs & !0xff00) | ((z as u32) << 8);
                     self.apply();
                     self.save_ui()?;
                 }
@@ -773,34 +1086,183 @@ impl Panel {
                     let selected = 111 + self.checked(35) as usize + 2 * self.checked(37) as usize;
                     night::flyout::show(self.win, id as i32, selected, self.index.is_some());
                 }
-                80..=82 => {
-                    self.prefs = (self.prefs & !96) | (((id - 80) as u32) << 5);
-                    night::theme(self.win, self.prefs);
+                79..=82 => {
+                    let theme_idx = if id == 79 { 3u32 } else { (id - 80) as u32 };
+                    self.prefs = (self.prefs & !96) | (theme_idx << 5);
+                    self.prefs &= !(1 << 16); // Manual pick turns off auto system theme
+                    self.apply();
                     self.save_ui()?;
                 }
-                52..=56 => {
-                    if id == 56
-                        && self.prefs & 16 == 0
-                        && MessageBoxW(
+                52..=56 | 58 | 66 | 67 => {
+                    let bit = match id {
+                        52 => 1 << 0,
+                        53 => 1 << 1,
+                        54 => 1 << 2,
+                        55 => 1 << 3,
+                        56 => 1 << 4,
+                        58 => 1 << 7,
+                        66 => 1 << 16,
+                        67 => 1 << 17,
+                        _ => 0,
+                    };
+                    self.prefs ^= bit;
+                    self.apply();
+                    self.save_ui()?;
+                    night::toast(self.win, crate::lang::tr("设置已保存。"), false);
+                }
+                68 => {
+                    let next = !autostart_enabled();
+                    set_autostart(next)?;
+                    night::toggle(self.ctrl(68), next);
+                    night::toast(
+                        self.win,
+                        if next {
+                            crate::lang::tr("已启用开机自启动。")
+                        } else {
+                            crate::lang::tr("已关闭开机自启动。")
+                        },
+                        false,
+                    );
+                }
+                78 => {
+                    self.prefs ^= 1 << 18;
+                    self.apply();
+                    self.save_ui()?;
+                    night::toast(
+                        self.win,
+                        if self.sensitive_guard() {
+                            crate::lang::tr("已启用敏感应用自动保护。")
+                        } else {
+                            crate::lang::tr("已关闭敏感应用自动保护。")
+                        },
+                        !self.sensitive_guard(),
+                    );
+                    return Ok(true);
+                }
+                119 => {
+                    let next = !self.encrypted;
+                    if next {
+                        let prompt = match crate::lang::index() {
+                            1 => "啟用本機加密保護（Windows DPAPI）後，Data/library.dat 與自動備份將僅限當前 Windows 帳戶解密。\r\n\r\n如需跨電腦遷移，請使用「匯出短語庫」產生通用備份。確定啟用嗎？",
+                            2 => "Enable local Windows DPAPI encryption? Data/library.dat and automatic backups will only be readable by your current Windows user account.\r\n\r\nUse 'Export library' for portable cross-PC backups. Continue?",
+                            _ => "启用本机加密保护（Windows DPAPI）后，Data/library.dat 与自动备份将仅限当前 Windows 账户解密。\r\n\r\n如需跨电脑迁移，请使用「导出短语库」生成通用备份。确定启用吗？",
+                        };
+                        if MessageBoxW(
                             self.win,
-                            wide(crate::lang::tr(
-                                "使用剪贴板粘贴将覆盖当前剪贴板内容。是否启用？",
-                            ))
-                            .as_ptr(),
+                            wide(prompt).as_ptr(),
                             w!("QuickKeys"),
                             MB_YESNO | MB_ICONQUESTION,
                         ) != IDYES
-                    {
+                        {
+                            return Ok(false);
+                        }
+                    }
+                    let prev = self.encrypted;
+                    self.encrypted = next;
+                    if let Err(e) = self.persist(self.data.clone()) {
+                        self.encrypted = prev;
+                        return Err(e);
+                    }
+                    night::toggle(self.ctrl(119), self.encrypted);
+                    night::toast(
+                        self.win,
+                        if self.encrypted {
+                            crate::lang::tr("已启用本机 DPAPI 加密保护。")
+                        } else {
+                            crate::lang::tr("已切换为便携明文存储。")
+                        },
+                        false,
+                    );
+                }
+                125 => {
+                    if self.prefs & (1 << 16) != 0 {
+                        night::theme(self.win, self.prefs);
+                    }
+                }
+                126 => {
+                    self.apply();
+                }
+                74 => {
+                    let raw = query(self.ctrl(24));
+                    let next_data = keys::update_excludes(&self.data, &raw);
+                    self.persist(next_data)?;
+                    self.excludes = keys::excludes(&self.data);
+                    set(self.ctrl(24), &self.excludes.join(", "));
+                    night::toast(self.win, crate::lang::tr("排除应用列表已保存。"), false);
+                    return Ok(true);
+                }
+                48 | 124 => {
+                    if updater::is_busy() {
+                        night::toast(self.win, crate::lang::tr("正在检查或下载更新…"), false);
                         return Ok(false);
                     }
-                    self.prefs ^= 1 << (id - 52);
-                    self.apply();
-                    self.save_ui()?;
-                    set(self.status, crate::lang::tr("设置已保存。"));
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("正在检查更新…")
+                        ),
+                    );
+                    night::toast(self.win, crate::lang::tr("正在检查更新…"), false);
+                    updater::check_async(self.win);
+                }
+                49 => {
+                    if updater::is_busy() {
+                        night::toast(self.win, crate::lang::tr("正在检查或下载更新…"), false);
+                        return Ok(false);
+                    }
+                    if let Some(info) = updater::cached_release() {
+                        let prompt = match crate::lang::index() {
+                            1 => format!(
+                                "下載並更新至 {} 嗎？完成後將自動重啟，Data 文件夾會完整保留。",
+                                info.tag
+                            ),
+                            2 => format!(
+                                "Download and install {}? QuickKeys will restart automatically and keep your Data folder.",
+                                info.tag
+                            ),
+                            _ => format!(
+                                "下载并更新至 {} 吗？完成后将自动重启，Data 文件夹会完整保留。",
+                                info.tag
+                            ),
+                        };
+                        if MessageBoxW(
+                            self.win,
+                            wide(&prompt).as_ptr(),
+                            w!("QuickKeys"),
+                            MB_YESNO | MB_ICONQUESTION,
+                        ) == IDYES
+                        {
+                            set(
+                                self.ctrl(25),
+                                &format!(
+                                    "QuickKeys v{}  ·  {}",
+                                    updater::VERSION,
+                                    crate::lang::tr("正在下载更新并校验…")
+                                ),
+                            );
+                            night::toast(
+                                self.win,
+                                crate::lang::tr("正在下载更新并校验 SHA-256…"),
+                                false,
+                            );
+                            updater::download_async(self.win, info);
+                        }
+                    } else {
+                        ShellExecuteW(
+                            null_mut(),
+                            w!("open"),
+                            wide(updater::RELEASES_PAGE).as_ptr(),
+                            null(),
+                            null(),
+                            SW_SHOWNORMAL,
+                        );
+                    }
                 }
                 57 => {
                     ShowWindow(self.win, SW_RESTORE);
-                    self.resize(1120, 752);
+                    self.resize(night::px(1140), night::px(760));
                     night::page_scroll(self.win, 6);
                     self.save_ui()?;
                 }
@@ -846,20 +1308,23 @@ impl Panel {
                     SendMessageW(self.list, LB_SETCURSEL, usize::MAX, 0);
                     EnableWindow(self.ctrl(11), 0);
                     SetFocus(self.name);
-                    set(
-                        self.status,
+                    night::toast(
+                        self.win,
                         crate::lang::tr("副本已清除快捷键和触发串，保存后新增。"),
+                        false,
                     );
                 }
                 62 => {
                     if !typing::clipboard(self.win, &query(self.body).replace("\r\n", "\n")) {
                         return Err(crate::lang::tr("复制失败").into());
                     }
-                    set(self.status, crate::lang::tr("已复制正文。"));
+                    night::toast(self.win, crate::lang::tr("已复制正文。"), false);
                 }
                 63 | 64 => return self.backup(id == 63, rules),
                 65 => {
                     set(self.filter, "");
+                    self.group_filter.clear();
+                    SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
                     night::update(
                         self.win,
                         |v| {
@@ -868,29 +1333,150 @@ impl Panel {
                         },
                         true,
                     );
+                    self.refresh(rules);
                     SetFocus(self.filter);
                 }
                 70..=72 => {
+                    self.group_filter.clear();
                     SetWindowLongPtrW(self.list, GWLP_USERDATA, (id - 70) as isize);
                     self.refresh(rules);
                 }
-                6 | 15 => {
-                    if id == 15 {
+                73 => {
+                    self.cached_groups = Self::collect_groups(rules);
+                    let cur_cat = GetWindowLongPtrW(self.list, GWLP_USERDATA);
+                    let mut items = vec![
+                        (
+                            130,
+                            0,
+                            crate::lang::tr("全部分组").to_owned(),
+                            self.group_filter.is_empty() && cur_cat != 3,
+                            false,
+                        ),
+                        (
+                            131,
+                            12,
+                            crate::lang::tr("仅显示置顶").to_owned(),
+                            self.group_filter.is_empty() && cur_cat == 3,
+                            false,
+                        ),
+                    ];
+                    if !self.cached_groups.is_empty() {
+                        items.push((0, 0, String::new(), false, false));
+                        for (idx, g) in self.cached_groups.iter().enumerate() {
+                            items.push((
+                                132 + idx,
+                                15,
+                                format!("#{g}"),
+                                self.group_filter.eq_ignore_ascii_case(g),
+                                false,
+                            ));
+                        }
+                    }
+                    night::flyout::show_custom(
+                        self.win,
+                        73,
+                        crate::lang::tr("分组筛选"),
+                        items,
+                    );
+                }
+                130 => {
+                    self.group_filter.clear();
+                    SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
+                    self.refresh(rules);
+                }
+                131 => {
+                    self.group_filter.clear();
+                    SetWindowLongPtrW(self.list, GWLP_USERDATA, 3);
+                    self.refresh(rules);
+                }
+                132..=250 => {
+                    if let Some(g) = self.cached_groups.get(id - 132).cloned() {
+                        self.group_filter = g;
+                        SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
+                        self.refresh(rules);
+                    }
+                }
+                17 => {
+                    let next = !self.checked(17);
+                    night::toggle(self.ctrl(17), next);
+                    self.buttons();
+                }
+                75 | 76 => {
+                    let Some(i) = self.index else {
+                        return Err(crate::lang::tr("请先选择一个条目。").into());
+                    };
+                    if !self.discard() {
+                        return Ok(false);
+                    }
+                    let delta = if id == 75 { -1 } else { 1 };
+                    let (data, next, new_idx) = reorder(&self.data, i, delta)?;
+                    self.persist(data)?;
+                    *rules = next;
+                    self.index = Some(new_idx);
+                    self.refresh(rules);
+                    self.load(
+                        Some((new_idx, &rules[new_idx])),
+                        matches!(rules[new_idx].action, Action::Open(_)),
+                    );
+                    night::toast(self.win, crate::lang::tr("已调整顺序。"), false);
+                    return Ok(true);
+                }
+                77 => {
+                    let next = !self.checked(17);
+                    night::toggle(self.ctrl(17), next);
+                    self.buttons();
+                    if self.index.is_some() {
+                        return self.event(12, rules);
+                    }
+                }
+                6 | 15 | 69 => {
+                    if id == 15 || id == 69 {
                         night::page_scroll(self.win, 7);
                     }
                     self.capture = id;
+                    night::set_capture(id);
                     set(self.ctrl(id as i32), crate::lang::tr("请按组合键…"));
                     set(
                         self.status,
                         crate::lang::tr("按组合键或 F1–F11，Esc 取消，退格清除。"),
                     );
+                    InvalidateRect(self.ctrl(id as i32), null(), 1);
                     return Ok(true);
                 }
                 16 => {
-                    self.persist(keys::update(&self.data, !self.on, self.launcher))?;
-                    self.on = !self.on;
-                    self.buttons();
+                    let next = !self.on;
+                    self.apply_pause(next, None)?;
+                    night::toast(
+                        self.win,
+                        if next {
+                            crate::lang::tr("QuickKeys 已恢复运行。")
+                        } else {
+                            crate::lang::tr("QuickKeys 已暂停。")
+                        },
+                        !next,
+                    );
                     return Ok(true);
+                }
+                121 | 122 => {
+                    let mins = if id == 121 { 5 } else { 15 };
+                    self.apply_pause(false, Some(mins * 60 * 1000))?;
+                    night::toast(
+                        self.win,
+                        if id == 121 {
+                            crate::lang::tr("已临时暂停 5 分钟。")
+                        } else {
+                            crate::lang::tr("已临时暂停 15 分钟。")
+                        },
+                        true,
+                    );
+                    return Ok(true);
+                }
+                123 => {
+                    if !self.on {
+                        self.apply_pause(true, None)?;
+                        night::toast(self.win, crate::lang::tr("临时暂停结束，已自动恢复。"), false);
+                        return Ok(true);
+                    }
                 }
                 18 => tray::show(self.win),
                 19 => tray::menu(self.win, self.on),
@@ -928,29 +1514,30 @@ impl Panel {
                 }
                 35 if self.checked(35) => set(
                     self.status,
-                    crate::lang::tr("剪贴板粘贴会覆盖原有剪贴板内容。"),
+                    crate::lang::tr("勾选「恢复剪贴板」可在粘贴后还原原剪贴板内容。"),
                 ),
                 44 => {
-                    let hide = IsWindowVisible(self.ctrl(30)) != 0;
-                    night::update(self.win, |v| v.fold = hide, false);
+                    let expand = IsWindowVisible(self.ctrl(31)) == 0;
+                    night::update(self.win, |v| v.fold = !expand, false);
                     set(
                         self.ctrl(44),
-                        if hide {
-                            crate::lang::tr("展开选项  ＋")
+                        if expand {
+                            crate::lang::tr("收起选项 ▴")
                         } else {
-                            crate::lang::tr("收起选项  −")
+                            crate::lang::tr("更多选项 ▾")
                         },
                     );
                 }
                 111..=114 => {
                     let cmd = id - 110;
                     if cmd > 0 {
-                        for (id, mask) in [(35, 1), (37, 2)] {
-                            night::toggle(self.ctrl(id), (cmd - 1) & mask != 0);
+                        for (cid, mask) in [(35, 1), (37, 2)] {
+                            night::toggle(self.ctrl(cid), (cmd - 1) & mask != 0);
                         }
-                        set(
-                            self.status,
+                        night::toast(
+                            self.win,
                             crate::lang::tr("发送方式已更改，点击保存后生效。"),
+                            false,
                         );
                     }
                 }
@@ -965,20 +1552,19 @@ impl Panel {
                 90 => {
                     if typing::clipboard(self.win, &query(self.ctrl(95)).replace("\r\n", "\n")) {
                         set(self.ctrl(90), crate::lang::tr("已复制"));
+                        night::toast(self.win, crate::lang::tr("已复制全文。"), false);
                     } else {
                         return Err(crate::lang::tr("剪贴板忙，请重试。").into());
                     }
                 }
-                101..=106 => {
+                101..=108 => {
                     let cmd = id - 100;
                     match cmd {
-                        1 | 2 => {
-                            SendMessageW(
-                                self.body,
-                                0xc2,
-                                1,
-                                if cmd == 1 { w!("\r\n") } else { w!("\t") } as isize,
-                            );
+                        1 => {
+                            SendMessageW(self.body, 0xc2, 1, w!("\r\n") as isize);
+                        }
+                        2 => {
+                            SendMessageW(self.body, 0xc2, 1, w!("\t") as isize);
                         }
                         3 => {
                             PostMessageW(self.win, EVENT, 43, 0);
@@ -988,12 +1574,19 @@ impl Panel {
                             {
                                 return Err(crate::lang::tr("无法复制").into());
                             }
+                            night::toast(self.win, crate::lang::tr("已复制正文。"), false);
                         }
                         5 => {
                             SendMessageW(self.body, 0xb1, 0, -1);
                         }
                         6 => {
                             SendMessageW(self.body, WM_UNDO, 0, 0);
+                        }
+                        7 => {
+                            SendMessageW(self.body, 0xc2, 1, w!("{datetime}") as isize);
+                        }
+                        8 => {
+                            SendMessageW(self.body, 0xc2, 1, w!("{weekday}") as isize);
                         }
                         _ => {}
                     }
@@ -1006,13 +1599,14 @@ impl Panel {
                         item.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
                     );
                 }
-                8 | 9 => {
-                    SendMessageW(
-                        self.body,
-                        0xc2,
-                        1,
-                        if id == 8 { w!("{date}") } else { w!("{time}") } as isize,
-                    );
+                8 | 9 | 46 | 47 => {
+                    let token = match id {
+                        8 => w!("{date}"),
+                        9 => w!("{time}"),
+                        46 => w!("{cursor}"),
+                        _ => w!("{clipboard}"),
+                    };
+                    SendMessageW(self.body, 0xc2, 1, token as isize);
                     SetFocus(self.body);
                 }
                 10 | 43 => {
@@ -1067,31 +1661,34 @@ impl Panel {
                             "请检查快捷键是否已被其他规则使用，以及名称和内容是否有效。",
                         )
                     })?;
+                    let mut shadowed_warning = false;
                     if id == 12 {
                         let idx = self.index.unwrap_or(next.len() - 1);
                         let edited = &next[idx];
-                        if edited.enabled
-                            && !edited.opts.string.is_empty()
-                            && next.iter().enumerate().any(|(i, r)| {
-                                i != idx
-                                    && r.enabled
-                                    && r.opts.window.eq_ignore_ascii_case(&edited.opts.window)
-                                    && (if r.opts.flags & edited.opts.flags & 2 != 0 {
-                                        r.opts.string == edited.opts.string
-                                    } else {
-                                        r.opts.string.eq_ignore_ascii_case(&edited.opts.string)
-                                    })
-                            })
-                        {
-                            return Err(crate::lang::tr(
-                                "相同窗口下已有这个触发串，请更换或停用旧条目。",
-                            )
-                            .into());
+                        if edited.enabled && !edited.opts.string.is_empty() {
+                            for (i, r) in next.iter().enumerate() {
+                                if i == idx || !r.enabled {
+                                    continue;
+                                }
+                                match trigger::conflict_kind(&edited.opts, &r.opts) {
+                                    Some(trigger::Conflict::Duplicate) => {
+                                        return Err(crate::lang::tr(
+                                            "相同窗口下已有这个触发串，请更换或停用旧条目。",
+                                        )
+                                        .into());
+                                    }
+                                    Some(trigger::Conflict::Shadowed) => {
+                                        shadowed_warning = true;
+                                    }
+                                    None => {}
+                                }
+                            }
                         }
                     }
                     self.persist(data)?;
                     *rules = next;
                     set(self.filter, "");
+                    self.group_filter.clear();
                     SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
                     self.refresh(rules);
                     let item = if id == 12 {
@@ -1104,14 +1701,23 @@ impl Panel {
                         item,
                         item.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
                     );
-                    set(
-                        self.status,
-                        if id == 12 {
-                            crate::lang::tr("已保存，立即生效。")
-                        } else {
-                            crate::lang::tr("已删除。")
-                        },
-                    );
+                    if shadowed_warning {
+                        night::toast(
+                            self.win,
+                            crate::lang::tr("已保存，但触发串与已有立即触发条目存在前缀重叠。"),
+                            true,
+                        );
+                    } else {
+                        night::toast(
+                            self.win,
+                            if id == 12 {
+                                crate::lang::tr("已保存，立即生效。")
+                            } else {
+                                crate::lang::tr("已删除。")
+                            },
+                            false,
+                        );
+                    }
                     return Ok(true);
                 }
                 13 => {
@@ -1127,17 +1733,169 @@ impl Panel {
         Ok(false)
     }
 }
+
 impl Panel {
+    pub fn handle_update_events(&mut self) {
+        for ev in updater::drain_events() {
+            updater::set_busy(false);
+            match ev {
+                updater::UpdateEvent::UpToDate(_tag) => {
+                    updater::set_cached_release(None);
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("已是最新版本")
+                        ),
+                    );
+                    set(self.ctrl(49), crate::lang::tr("发布页"));
+                    unsafe {
+                        InvalidateRect(self.ctrl(49), null(), 0);
+                    }
+                    night::toast(self.win, crate::lang::tr("当前已是最新版本。"), false);
+                }
+                updater::UpdateEvent::Available(info) => {
+                    let tag = info.tag.clone();
+                    updater::set_cached_release(Some(info.clone()));
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  →  {} {}",
+                            updater::VERSION,
+                            crate::lang::tr("发现新版本"),
+                            tag
+                        ),
+                    );
+                    set(
+                        self.ctrl(49),
+                        &format!("{} {}", crate::lang::tr("立即更新"), tag),
+                    );
+                    unsafe {
+                        InvalidateRect(self.ctrl(49), null(), 0);
+                    }
+                    let prompt = match crate::lang::index() {
+                        1 => format!(
+                            "發現新版本 {}（當前 v{}）。是否立即下載並自動更新？Data 文件夾會完整保留。",
+                            tag, updater::VERSION
+                        ),
+                        2 => format!(
+                            "New version {} available (current v{}). Download and update now? Your Data folder will be preserved.",
+                            tag, updater::VERSION
+                        ),
+                        _ => format!(
+                            "发现新版本 {}（当前 v{}）。是否立即下载并自动更新？Data 文件夹会完整保留。",
+                            tag, updater::VERSION
+                        ),
+                    };
+                    let answer = unsafe {
+                        MessageBoxW(
+                            self.win,
+                            wide(&prompt).as_ptr(),
+                            w!("QuickKeys"),
+                            MB_YESNO | MB_ICONINFORMATION,
+                        )
+                    };
+                    if answer == IDYES {
+                        set(
+                            self.ctrl(25),
+                            &format!(
+                                "QuickKeys v{}  ·  {}",
+                                updater::VERSION,
+                                crate::lang::tr("正在下载更新并校验…")
+                            ),
+                        );
+                        night::toast(
+                            self.win,
+                            crate::lang::tr("正在下载更新并校验 SHA-256…"),
+                            false,
+                        );
+                        updater::download_async(self.win, info);
+                    }
+                }
+                updater::UpdateEvent::CheckFailed(err) => {
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("检查更新失败")
+                        ),
+                    );
+                    night::toast(
+                        self.win,
+                        &format!("{}: {err}", crate::lang::tr("检查更新失败")),
+                        true,
+                    );
+                }
+                updater::UpdateEvent::ReadyToApply(stage, tag) => {
+                    if !self.discard() {
+                        let _ = std::fs::remove_file(&stage);
+                        return;
+                    }
+                    let _ = self.save_ui();
+                    match updater::launch_self_replace(&stage) {
+                        Ok(()) => {
+                            night::toast(
+                                self.win,
+                                &format!("{} {tag}…", crate::lang::tr("正在应用更新")),
+                                false,
+                            );
+                            unsafe {
+                                PostQuitMessage(0);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&stage);
+                            night::toast(
+                                self.win,
+                                &format!("{}: {e}", crate::lang::tr("安装更新失败")),
+                                true,
+                            );
+                        }
+                    }
+                }
+                updater::UpdateEvent::InstallFailed(err) => {
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("下载更新失败")
+                        ),
+                    );
+                    night::toast(
+                        self.win,
+                        &format!("{}: {err}", crate::lang::tr("下载更新失败")),
+                        true,
+                    );
+                }
+            }
+        }
+    }
+
     fn apply(&self) {
         unsafe {
-            let zoom = match (self.prefs >> 8) as i32 {
+            let zoom = match ((self.prefs >> 8) & 255) as i32 {
                 z @ 80..=140 => z / 10 * 10,
                 _ => 100,
             };
             set(self.ctrl(85), &format!("{zoom}%"));
-            for i in 52..=56 {
-                night::toggle(self.ctrl(i), self.prefs & (1 << (i - 52)) != 0)
+            for (cid, bit) in [
+                (52, 1 << 0),
+                (53, 1 << 1),
+                (54, 1 << 2),
+                (55, 1 << 3),
+                (56, 1 << 4),
+                (58, 1 << 7),
+                (66, 1 << 16),
+                (67, 1 << 17),
+            ] {
+                night::toggle(self.ctrl(cid), self.prefs & bit != 0);
             }
+            night::toggle(self.ctrl(68), autostart_enabled());
+            night::toggle(self.ctrl(78), self.sensitive_guard());
+            night::toggle(self.ctrl(119), self.encrypted);
             night::scale(self.win, zoom, self.prefs & 8 != 0);
             night::theme(self.win, self.prefs);
             night::motion(self.prefs & 1 != 0);
@@ -1163,6 +1921,7 @@ impl Panel {
             night::scroll(self.body);
         }
     }
+
     fn resize(&self, width: i32, height: i32) {
         unsafe {
             let mut a = RECT {
@@ -1189,6 +1948,7 @@ impl Panel {
             );
         }
     }
+
     fn save_ui(&self) -> Result<(), String> {
         unsafe {
             let mut p = WINDOWPLACEMENT {
@@ -1212,6 +1972,7 @@ impl Panel {
             .map_err(|e| e.to_string())
         }
     }
+
     fn backup(&mut self, export: bool, rules: &mut Vec<Rule>) -> Result<bool, String> {
         unsafe {
             let mut buf = vec![0u16; 32768];
@@ -1249,22 +2010,67 @@ impl Panel {
                 return Err(crate::lang::tr("请使用 .qkeys 文件").into());
             }
             if export {
+                if self.encrypted {
+                    let warn = match crate::lang::index() {
+                        1 => "當前短語庫已啟用本機加密，匯出的 .qkeys 檔案將以明文保存以便跨機遷移。繼續匯出嗎？",
+                        2 => "Your library is encrypted locally, but exported .qkeys files are saved in plaintext for portability. Continue?",
+                        _ => "当前短语库已启用本机加密，导出的 .qkeys 文件将以明文保存以便跨机迁移。继续导出吗？",
+                    };
+                    if MessageBoxW(
+                        self.win,
+                        wide(warn).as_ptr(),
+                        wide(crate::lang::tr("导出短语库")).as_ptr(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+                    ) != IDYES
+                    {
+                        return Ok(false);
+                    }
+                }
                 fs::write(path, &self.data).map_err(|e| e.to_string())?;
-                set(self.status, crate::lang::tr("已导出已保存的短语库。"));
+                night::toast(self.win, crate::lang::tr("已导出已保存的短语库。"), false);
                 return Ok(false);
             }
-            let data = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let (data, _) = vault::read_text(&path)?;
             let next = parse(&data)?;
+            let open_count = next
+                .iter()
+                .filter(|r| matches!(r.action, Action::Open(_)))
+                .count();
+            let risky_count = next
+                .iter()
+                .filter(|r| matches!(&r.action, Action::Open(p) if trigger::is_risky_open_target(p)))
+                .count();
+            let security_note = if risky_count > 0 {
+                match crate::lang::index() {
+                    1 => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 條開啟檔案/網址規則（其中 {risky_count} 條指向可執行程式、腳本或外部協議）。請僅匯入完全信任的檔案。"),
+                    2 => format!("\r\n\r\nWarning: contains {open_count} open-file/URL rule(s), including {risky_count} executable/script/external target(s). Only restore trusted files."),
+                    _ => format!("\r\n\r\n⚠ 安全提醒：包含 {open_count} 条打开文件/网址规则（其中 {risky_count} 条指向可执行程序、脚本或外部协议）。请仅恢复完全信任的文件。"),
+                }
+            } else if open_count > 0 {
+                match crate::lang::index() {
+                    1 => format!("\r\n\r\n提示：其中包含 {open_count} 條開啟檔案/網址規則，請僅恢復可信檔案。"),
+                    2 => format!("\r\n\r\nNote: includes {open_count} open-file/URL rule(s). Only restore trusted files."),
+                    _ => format!("\r\n\r\n提示：其中包含 {open_count} 条打开文件/网址规则，请仅恢复可信文件。"),
+                }
+            } else {
+                String::new()
+            };
             if MessageBoxW(
                 self.win,
-                wide(&match crate::lang::index(){1=>format!("恢復 {} 條規則將替換現有短語庫和未保存內容。只恢復可信文件。繼續嗎？",
-                    next.len()
-                ),2=>format!("Restore {} rules? This replaces your library and unsaved edits. Only restore trusted files.",
-                    next.len()
-                ),_=>format!(
-                    "恢复 {} 条规则将替换现有短语库和未保存内容。只恢复可信文件。继续吗？",
-                    next.len()
-                )})
+                wide(&match crate::lang::index() {
+                    1 => format!(
+                        "恢復 {} 條規則將替換現有短語庫和未保存內容。繼續嗎？{security_note}",
+                        next.len()
+                    ),
+                    2 => format!(
+                        "Restore {} rules? This replaces your library and unsaved edits. Continue?{security_note}",
+                        next.len()
+                    ),
+                    _ => format!(
+                        "恢复 {} 条规则将替换现有短语库和未保存内容。继续吗？{security_note}",
+                        next.len()
+                    ),
+                })
                 .as_ptr(),
                 wide(crate::lang::tr("恢复短语库")).as_ptr(),
                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
@@ -1272,16 +2078,25 @@ impl Panel {
             {
                 return Ok(false);
             }
-            fs::write(self.path.with_extension("previous.qkeys"), &self.data)
-                .map_err(|e| e.to_string())?;
+            let pre_restore = self
+                .path
+                .with_file_name("Backups")
+                .join("before-restore.qkeys");
+            vault::write_backup(&pre_restore, &self.data, self.encrypted)?;
             self.persist(data)?;
             *rules = next;
-            (self.on, self.launcher) = keys::settings(&self.data);
+            let (on, launcher, pause_key) = keys::settings_ext(&self.data);
+            self.on = on;
+            self.launcher = launcher;
+            self.pause_key = pause_key;
+            self.excludes = keys::excludes(&self.data);
+            set(self.ctrl(24), &self.excludes.join(", "));
             set(self.filter, "");
+            self.group_filter.clear();
             SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
             self.refresh(rules);
             self.load(None, false);
-            set(self.status, crate::lang::tr("短语库已恢复。"));
+            night::toast(self.win, crate::lang::tr("短语库已恢复。"), false);
             Ok(true)
         }
     }

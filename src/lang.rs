@@ -1,11 +1,16 @@
-thread_local! { static LANG: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+thread_local! {
+    static LANG: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub fn index() -> usize {
     LANG.get()
 }
+
 #[cfg(any(windows, test))]
 pub fn select(n: usize) {
     LANG.set(if n < 3 { n } else { 0 });
 }
+
 pub fn tr(s: &'static str) -> &'static str {
     let pair = match s {
         "无法启用输入触发串" => ["無法啟用輸入觸發串", "Cannot enable text triggers."],
@@ -13,22 +18,116 @@ pub fn tr(s: &'static str) -> &'static str {
         "偏好设置" => ["偏好設置", "Preferences"],
         "外观主题" => ["外觀主題", "Theme"],
         "全局字号" => ["全局字號", "Text size"],
-        "菜单、列表、标题和正文" => {
-            ["菜單、列表、標題和正文", "Menus, lists, headings and text"]
-        }
+        "菜单、列表、标题和正文" => [
+            "菜單、列表、標題和正文",
+            "Menus, lists, headings and text",
+        ],
         "窗口与输入" => ["窗口與輸入", "Window and input"],
+        "窗口与系统" => ["窗口與系統", "Window and system"],
+        "窗口与安全" => ["窗口與安全", "Window, system & security"],
+        "全局快捷键与排除应用" => [
+            "全局快捷鍵與排除應用",
+            "Global hotkeys & excluded apps",
+        ],
+        "排除应用（进程名逗号分隔）" => [
+            "排除應用（進程名逗號分隔）",
+            "Excluded apps (comma-separated)",
+        ],
+        "排除应用（进程名逗号分隔，如 keepass.exe, 1password.exe）" => [
+            "排除應用（進程名逗號分隔，如 keepass.exe, 1password.exe）",
+            "Excluded apps (comma-separated, e.g. keepass.exe, 1password.exe)",
+        ],
+        "例如 keepass.exe, 1password.exe" => [
+            "例如 keepass.exe, 1password.exe",
+            "e.g. keepass.exe, 1password.exe",
+        ],
+        "例如 ==" => ["例如 ==", "e.g. =="],
+        "留空不限，支持 exe:进程" => [
+            "留空不限，支持 exe:進程",
+            "Optional, supports exe:app",
+        ],
+        "如 工作 / 代码" => ["如 工作 / 代碼", "e.g. Work / Code"],
+        "关于与更新" => ["關於與更新", "About & updates"],
+        "便携版" => ["便攜版", "Portable"],
+        "检查更新" => ["檢查更新", "Check updates"],
+        "立即更新" => ["立即更新", "Update to"],
+        "发布页" => ["發布頁", "Releases"],
+        "正在检查或下载更新…" => ["正在檢查或下載更新…", "Update already in progress…"],
+        "正在检查更新…" => ["正在檢查更新…", "Checking for updates…"],
+        "正在下载更新并校验…" => ["正在下載更新並校驗…", "Downloading & verifying…"],
+        "正在下载更新并校验 SHA-256…" => [
+            "正在下載更新並校驗 SHA-256…",
+            "Downloading & verifying SHA-256…",
+        ],
+        "已是最新版本" => ["已是最新版本", "Up to date"],
+        "当前已是最新版本。" => ["當前已是最新版本。", "You are on the latest version."],
+        "发现新版本" => ["發現新版本", "Update available"],
+        "检查更新失败" => ["檢查更新失敗", "Update check failed"],
+        "下载更新失败" => ["下載更新失敗", "Update download failed"],
+        "安装更新失败" => ["安裝更新失敗", "Failed to apply update"],
+        "正在应用更新" => ["正在應用更新", "Applying update"],
+        "无法解析版本信息" => ["無法解析版本信息", "Cannot parse release info"],
+        "未找到可下载的更新文件" => ["未找到可下載的更新文件", "No downloadable asset found"],
+        "发布文件地址或校验文件未通过安全校验" => [
+            "發布檔案地址或校驗檔案未通過安全校驗",
+            "Release URL or checksum failed security validation",
+        ],
+        "本机加密失败，请检查系统安全服务状态。" => [
+            "本機加密失敗，請檢查系統安全服務狀態。",
+            "Local encryption failed. Check Windows security services.",
+        ],
+        "无法解密短语库：该文件由其他 Windows 账户加密或已损坏。" => [
+            "無法解密短語庫：該檔案由其他 Windows 帳戶加密或已損壞。",
+            "Cannot decrypt library: encrypted by another Windows account or corrupted.",
+        ],
+        "解密后的短语库编码无效。" => [
+            "解密後的短語庫編碼無效。",
+            "Decrypted library contains invalid UTF-8.",
+        ],
+        "短语库文件不是有效的 UTF-8 编码。" => [
+            "短語庫檔案不是有效的 UTF-8 編碼。",
+            "Library file is not valid UTF-8.",
+        ],
         "点击录制搜索快捷键" => ["點擊錄製搜索快捷鍵", "Click to record"],
         "短语库" => ["短語庫", "Library"],
         "描述" => ["描述", "Description"],
         "快捷键" => ["快捷鍵", "Hotkey"],
         "触发串" => ["觸發串", "Trigger"],
         "窗口标题 · 留空不限" => ["窗口標題 · 留空不限", "Window title (optional)"],
+        "窗口 / exe:进程 · !排除" => [
+            "窗口 / exe:進程 · !排除",
+            "Window / exe:app · !exclude",
+        ],
+        "分组（可选）" => ["分組（可選）", "Group (optional)"],
+        "分组" => ["分組", "Group"],
+        "分组 ▾" => ["分組 ▾", "Group ▾"],
+        "分组筛选" => ["分組篩選", "Filter by group"],
+        "全部分组" => ["全部分組", "All groups"],
+        "仅显示置顶" => ["僅顯示置頂", "Pinned only"],
+        "置顶" => ["置頂", "Pin"],
+        "★ 置顶" => ["★ 置頂", "★ Pinned"],
+        "☆ 置顶" => ["☆ 置頂", "☆ Pin"],
+        "置顶 / 取消置顶" => ["置頂 / 取消置頂", "Pin / Unpin"],
+        "上移条目" => ["上移條目", "Move up"],
+        "下移条目" => ["下移條目", "Move down"],
+        "已调整顺序。" => ["已調整順序。", "Order updated."],
+        "已到边界" => ["已到邊界", "Already at boundary."],
         "发送预览" => ["發送預覽", "Preview"],
         "只读" => ["只讀", "Read only"],
         "QuickKeys   ·   快捷短语" => ["QuickKeys   ·   快捷短語", "QuickKeys   ·   Snippets"],
+        "QuickKeys 便携版" => ["QuickKeys 便攜版", "QuickKeys Portable"],
+        "检测到旧版 QuickKeys。将本机短语、快捷键及界面设置复制到便携文件夹吗？原文件将保留。选否使用示例，取消退出。" => [
+            "檢測到舊版 QuickKeys。將本機短語、快捷鍵及界面設置複製到便攜文件夾嗎？原文件將保留。選否使用示例，取消退出。",
+            "Existing QuickKeys data found. Copy your snippets, hotkeys, and UI settings into this portable folder? Original files remain untouched.",
+        ],
         "暮光紫" => ["暮光紫", "Dusk"],
         "极光青" => ["極光青", "Tide"],
         "晚霞粉" => ["晚霞粉", "Rose"],
+        "清昼白" => ["清晝白", "Daylight"],
+        "曜石黑" => ["曜石黑", "Obsidian"],
+        "深海墨" => ["深海墨", "Midnight"],
+        "暮霭金" => ["暮靄金", "Velvet"],
+        "云瓷白" => ["雲瓷白", "Porcelain"],
         "返回" => ["返回", "Back"],
         "重置" => ["重置", "Std"],
         "编辑" => ["編輯", "Edit"],
@@ -37,12 +136,56 @@ pub fn tr(s: &'static str) -> &'static str {
         "窗口置顶" => ["窗口置頂", "Always on top"],
         "额外放大正文" => ["額外放大正文", "Larger editor text"],
         "默认剪贴板粘贴" => ["默認剪貼板粘貼", "Paste by default"],
+        "粘贴后默认恢复剪贴板" => [
+            "粘貼後默認恢復剪貼板",
+            "Restore clipboard by default",
+        ],
+        "跟随系统深浅色" => ["跟隨系統深淺色", "Follow system theme"],
+        "启动时收起到托盘" => ["啓動時收起到托盤", "Start minimized to tray"],
+        "开机自启动" => ["開機自啓動", "Launch at startup"],
+        "敏感应用自动保护" => ["敏感應用自動保護", "Auto-guard password apps"],
+        "本机加密短语库 (DPAPI)" => ["本機加密短語庫 (DPAPI)", "Encrypt library (DPAPI)"],
+        "已启用敏感应用自动保护。" => [
+            "已啓用敏感應用自動保護。",
+            "Sensitive app protection enabled.",
+        ],
+        "已关闭敏感应用自动保护。" => [
+            "已關閉敏感應用自動保護。",
+            "Sensitive app protection disabled.",
+        ],
+        "已启用本机 DPAPI 加密保护。" => [
+            "已啓用本機 DPAPI 加密保護。",
+            "Local DPAPI encryption enabled.",
+        ],
+        "已切换为便携明文存储。" => [
+            "已切換爲便攜明文存儲。",
+            "Switched to portable plaintext storage.",
+        ],
+        "无法修改开机自启动设置" => [
+            "無法修改開機自啓動設置",
+            "Cannot update startup setting.",
+        ],
+        "已启用开机自启动。" => ["已啓用開機自啓動。", "Startup enabled."],
+        "已关闭开机自启动。" => ["已關閉開機自啓動。", "Startup disabled."],
+        "应用排除" => ["應用排除", "Save list"],
+        "排除应用列表已保存。" => [
+            "排除應用列表已保存。",
+            "Excluded apps saved.",
+        ],
         "还原窗口大小" => ["還原窗口大小", "Reset window"],
         "复制全文" => ["複製全文", "Copy all"],
+        "已复制全文。" => ["已複製全文。", "Full text copied."],
         "设置" => ["設置", "Setup"],
         "操作" => ["操作", "Menu"],
         "搜索快捷键" => ["搜索快捷鍵", "Search key"],
+        "暂停快捷键" => ["暫停快捷鍵", "Pause key"],
+        "设置暂停快捷键" => ["設置暫停快捷鍵", "Set pause hotkey"],
+        "搜索快捷键已更新。" => ["搜索快捷鍵已更新。", "Search hotkey updated."],
+        "暂停快捷键已更新。" => ["暫停快捷鍵已更新。", "Pause hotkey updated."],
         "启用" => ["啓用", "On"],
+        "运行" => ["運行", "Active"],
+        "暂停" => ["暫停", "Paused"],
+        "停用" => ["停用", "Off"],
         "托盘" => ["托盤", "Tray"],
         "退出" => ["退出", "Exit"],
         "新建短语" => ["新建短語", "New text"],
@@ -51,6 +194,7 @@ pub fn tr(s: &'static str) -> &'static str {
         "短语" => ["短語", "Text"],
         "文件" => ["文件", "Files"],
         "搜索短语库" => ["搜索短語庫", "Search library"],
+        "没有匹配的条目" => ["沒有匹配的條目", "No matching items"],
         "没有匹配的条目。\r\n试试其他关键词或切换分类。" => [
             "沒有匹配的條目。\r\n試試其他關鍵詞或切換分類。",
             "No matches.\r\nTry another search or category.",
@@ -58,6 +202,8 @@ pub fn tr(s: &'static str) -> &'static str {
         "未设置" => ["未設置", "None"],
         "启用此条" => ["啓用此條", "Enabled"],
         "收起选项  −" => ["收起選項  −", "Less  −"],
+        "更多选项 ▾" => ["更多選項 ▾", "More options ▾"],
+        "收起选项 ▴" => ["收起選項 ▴", "Less options ▴"],
         "发送" => ["發送", "Send"],
         "立即触发" => ["立即觸發", "Instant"],
         "区分大小写" => ["區分大小寫", "Match case"],
@@ -67,8 +213,12 @@ pub fn tr(s: &'static str) -> &'static str {
         "剪贴板粘贴" => ["剪貼板粘貼", "Paste"],
         "保留触发串" => ["保留觸發串", "Keep trigger"],
         "原样发送" => ["原樣發送", "Raw text"],
+        "恢复剪贴板" => ["恢復剪貼板", "Restore clip"],
+        "Shift+Enter" => ["Shift+Enter", "Shift+Enter"],
         "日期" => ["日期", "Date"],
         "时间" => ["時間", "Time"],
+        "光标" => ["光標", "Cursor"],
+        "剪贴板" => ["剪貼板", "Clipboard"],
         "选择文件…" => ["選擇文件…", "Browse…"],
         "预览" => ["預覽", "View"],
         "更多" => ["更多", "More"],
@@ -78,6 +228,16 @@ pub fn tr(s: &'static str) -> &'static str {
         "录制快捷键" => ["錄製快捷鍵", "Set hotkey"],
         "已启用" => ["已啓用", "Active"],
         "已暂停" => ["已暫停", "Paused"],
+        "QuickKeys 已恢复运行。" => ["QuickKeys 已恢復運行。", "QuickKeys resumed."],
+        "QuickKeys 已暂停。" => ["QuickKeys 已暫停。", "QuickKeys paused."],
+        "暂停 5 分钟" => ["暫停 5 分鐘", "Pause for 5 min"],
+        "暂停 15 分钟" => ["暫停 15 分鐘", "Pause for 15 min"],
+        "已临时暂停 5 分钟。" => ["已臨時暫停 5 分鐘。", "Paused for 5 minutes."],
+        "已临时暂停 15 分钟。" => ["已臨時暫停 15 分鐘。", "Paused for 15 minutes."],
+        "临时暂停结束，已自动恢复。" => [
+            "臨時暫停結束，已自動恢復。",
+            "Temporary pause ended. QuickKeys resumed.",
+        ],
         "该组合键已在使用，请换一个。" => [
             "該組合鍵已在使用，請換一個。",
             "This hotkey is already taken.",
@@ -98,9 +258,10 @@ pub fn tr(s: &'static str) -> &'static str {
             "Leave blank to use the first line.",
         ],
         "请先填写内容" => ["請先填寫內容", "Enter some content."],
-        "请只填写一个路径或网址" => {
-            ["請只填寫一個路徑或網址", "Enter a single path or URL."]
-        }
+        "请只填写一个路径或网址" => [
+            "請只填寫一個路徑或網址",
+            "Enter a single path or URL.",
+        ],
         "请填写不含 | 的名称" => [
             "請填寫不含 | 的名稱",
             "Enter a name without a vertical bar.",
@@ -116,10 +277,6 @@ pub fn tr(s: &'static str) -> &'static str {
         "未保存" => ["未保存", "Edited"],
         "已保存" => ["已保存", "Saved"],
         "新建" => ["新建", "New"],
-        "使用剪贴板粘贴将覆盖当前剪贴板内容。是否启用？" => [
-            "使用剪貼板粘貼將覆蓋當前剪貼板內容。是否啓用？",
-            "Pasting will overwrite your clipboard. Enable it?",
-        ],
         "设置已保存。" => ["設置已保存。", "Settings saved."],
         "请先选择一个条目。" => ["請先選擇一個條目。", "Select an item first."],
         "请先保存新条目。" => ["請先保存新條目。", "Save the new item first."],
@@ -134,9 +291,9 @@ pub fn tr(s: &'static str) -> &'static str {
             "按組合鍵或 F1–F11，Esc 取消，退格清除。",
             "Press a shortcut or F1–F11. Esc cancels, Backspace clears.",
         ],
-        "剪贴板粘贴会覆盖原有剪贴板内容。" => [
-            "剪貼板粘貼會覆蓋原有剪貼板內容。",
-            "Paste mode overwrites your clipboard.",
+        "勾选「恢复剪贴板」可在粘贴后还原原剪贴板内容。" => [
+            "勾選「恢復剪貼板」可在粘貼後還原原剪貼板內容。",
+            "Enable 'Restore clip' to preserve your previous clipboard after pasting.",
         ],
         "展开选项  ＋" => ["展開選項  ＋", "More  +"],
         "发送方式已更改，点击保存后生效。" => [
@@ -146,30 +303,34 @@ pub fn tr(s: &'static str) -> &'static str {
         "已复制" => ["已複製", "Copied"],
         "剪贴板忙，请重试。" => ["剪貼板忙，請重試。", "Clipboard busy. Try again."],
         "无法复制" => ["無法複製", "Cannot copy."],
-        "请选择 UTF-8 编码的文本文件" => {
-            ["請選擇 UTF-8 編碼的文本文件", "Choose a UTF-8 text file."]
-        }
+        "请选择 UTF-8 编码的文本文件" => [
+            "請選擇 UTF-8 編碼的文本文件",
+            "Choose a UTF-8 text file.",
+        ],
         "请选择小于 900 KB 的纯文本文件" => [
             "請選擇小於 900 KB 的純文本文件",
             "Choose a text file under 900 KB.",
         ],
         "确定删除这条规则？" => ["確定刪除這條規則？", "Delete this rule?"],
-        "请检查快捷键是否已被其他规则使用，以及名称和内容是否有效。" => {
-            [
-                "請檢查快捷鍵是否已被其他規則使用，以及名稱和內容是否有效。",
-                "Check for duplicate hotkeys or invalid names and content.",
-            ]
-        }
+        "请检查快捷键是否已被其他规则使用，以及名称和内容是否有效。" => [
+            "請檢查快捷鍵是否已被其他規則使用，以及名稱和內容是否有效。",
+            "Check for duplicate hotkeys or invalid names and content.",
+        ],
         "相同窗口下已有这个触发串，请更换或停用旧条目。" => [
             "相同窗口下已有這個觸發串，請更換或停用舊條目。",
             "Trigger already used in this window. Change it or disable the other rule.",
         ],
+        "已保存，但触发串与已有立即触发条目存在前缀重叠。" => [
+            "已保存，但觸發串與已有立即觸發條目存在前綴重疊。",
+            "Saved, but this trigger overlaps an instant trigger prefix.",
+        ],
         "已保存，立即生效。" => ["已保存，立即生效。", "Saved and applied."],
         "已删除。" => ["已刪除。", "Deleted."],
         "请使用 .qkeys 文件" => ["請使用 .qkeys 文件", "Choose a .qkeys file."],
-        "已导出已保存的短语库。" => {
-            ["已導出已保存的短語庫。", "Saved library exported."]
-        }
+        "已导出已保存的短语库。" => [
+            "已導出已保存的短語庫。",
+            "Saved library exported.",
+        ],
         "恢复短语库" => ["恢復短語庫", "Restore library"],
         "短语库已恢复。" => ["短語庫已恢復。", "Library restored."],
         "打开文件或网址" => ["打開文件或網址", "Open file or URL"],
@@ -183,6 +344,11 @@ pub fn tr(s: &'static str) -> &'static str {
         "查找\tCtrl+F" => ["查找\tCtrl+F", "Find\tCtrl+F"],
         "清空搜索" => ["清空搜索", "Clear search"],
         "导出短语库" => ["導出短語庫", "Export library"],
+        "插入日期时间 {datetime}" => [
+            "插入日期時間 {datetime}",
+            "Insert {datetime}",
+        ],
+        "插入星期 {weekday}" => ["插入星期 {weekday}", "Insert {weekday}"],
         "插入换行" => ["插入換行", "New line"],
         "插入制表符" => ["插入製表符", "Insert tab"],
         "插入文本文件" => ["插入文本文件", "Insert text file"],
@@ -202,9 +368,9 @@ pub fn tr(s: &'static str) -> &'static str {
             "Input cancelled. Focus changed or keys are still held.",
         ],
         "输入失败或不完整" => ["輸入失敗或不完整", "Input failed or incomplete."],
-        "输入描述或正文      ↑ ↓ 选择      Enter 执行      Esc 取消" => [
-            "輸入描述或正文      ↑ ↓ 選擇      Enter 執行      Esc 取消",
-            "Search     ↑ ↓ Select     Enter Run     Esc Cancel",
+        "↑ ↓ 选择      Enter 执行      Esc 取消" => [
+            "↑ ↓ 選擇      Enter 執行      Esc 取消",
+            "↑ ↓ Select      Enter Run      Esc Cancel",
         ],
         "托盘暂不可用，关闭时会最小化。" => [
             "托盤暫不可用，關閉時會最小化。",
@@ -225,6 +391,7 @@ pub fn tr(s: &'static str) -> &'static str {
         i => pair[i - 1],
     }
 }
+
 #[cfg(any(windows, test))]
 pub fn saved(data: &str) -> usize {
     data.split_whitespace()
@@ -233,6 +400,7 @@ pub fn saved(data: &str) -> usize {
         .filter(|n: &usize| *n < 3)
         .unwrap_or(0)
 }
+
 #[test]
 fn languages() {
     assert_eq!(saved("3 800 600"), 0);
@@ -241,6 +409,8 @@ fn languages() {
     assert_eq!(tr("设置"), "設置");
     select(2);
     assert_eq!(tr("设置"), "Setup");
+    assert_eq!(tr("云瓷白"), "Porcelain");
+    assert_eq!(tr("曜石黑"), "Obsidian");
     select(0);
     assert_eq!(tr("设置"), "设置");
 }
