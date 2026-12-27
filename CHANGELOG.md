@@ -2,6 +2,16 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [Unreleased]
+
+### Security
+- **Updater anti-hijacking & TOCTOU defense**: Locked updater PowerShell invocation to `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, rejected URL path-traversal/encoded bypasses, validated final redirect host + PE `MZ` header + binary size bounds, and re-verified SHA-256 immediately before self-replacement.
+- **Zero-touch sensitive app & hotkey guard**: Short-circuited `WH_KEYBOARD_LL` before `ToUnicodeEx` inside sensitive/excluded windows, extended `BUILTIN_SENSITIVE_APPS` (adding `KeePass2`, `ProtonPass`, `NordPass`, `Keeper`, `LockApp`), and enforced the same sensitive/excluded guard for global hotkeys and Spotlight text injection.
+- **Triple clipboard privacy isolation**: Added `CanUploadToCloudClipboard = 0` alongside `CanIncludeInClipboardHistory = 0` and `ExcludeClipboardContentFromMonitorProcessing`.
+- **Hardened `Action::Open` & `.qkeys` inspection**: Blocked control characters, detected bare shell/LOLBin names (`cmd`, `powershell`, `mshta`, `rundll32`, etc.), `%ENV%` expansions, trailing-dot/argument tricks, BiDi/RTLO spoofing, and extended Windows script/archive/shortcut extensions; listed risky targets directly in the `.qkeys` restore prompt.
+- **DPAPI vault hardening**: Volatile-zeroized decrypted DPAPI buffers before `LocalFree`, enforced a 16 MB read cap, switched backups to atomic writes, and synced DPAPI encryption across `Data/Backups/before-restore.qkeys` and `Data/usage.dat`.
+- **Supply-chain provenance**: Added GitHub Build Provenance Attestation (`actions/attest-build-provenance@v2`) to the release workflow and hardened autostart registry path validation.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

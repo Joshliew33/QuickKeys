@@ -50,15 +50,16 @@
   | `{date:YYYY/MM/DD}` | 自定义日期/时间格式（支持 `YYYY` `YY` `MM` `DD` `HH` `mm` `ss`） |
   | `{clipboard}` | 嵌入当前系统剪贴板文本 |
   | `{cursor}` | 展开后自动将光标移动回该标记位置 |
-- **剪贴板自动恢复与隐私隔离**：剪贴板粘贴模式支持「恢复剪贴板」，粘贴后自动还原原剪贴板文本；写入剪贴板时自动附加 Windows 隐私排除标记，避免短语泄露到 `Win+V` 剪贴板历史或云同步；键盘键入模式支持「Shift+Enter」，避免在聊天应用中误发半句消息。
-- **精准窗口 / 进程过滤与敏感应用保护**：
+- **剪贴板自动恢复与三重隐私隔离**：剪贴板粘贴模式支持「恢复剪贴板」，粘贴后自动还原原剪贴板文本；写入剪贴板时自动附加 Windows 全部三项隐私排除标记（`ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory = 0`、`CanUploadToCloudClipboard = 0`），防止短语泄露到第三方监听工具、`Win+V` 剪贴板历史或云剪贴板同步；键盘键入模式支持「Shift+Enter」，避免在聊天应用中误发半句消息。
+- **精准窗口 / 进程过滤与敏感应用零触碰保护**：
   - 单条规则支持窗口标题关键词、进程名（`exe:notepad.exe` 或 `code.exe`）、`!` 排除前缀及逗号/分号多条件（例如 `exe:notepad.exe, !Admin`）。
-  - 默认开启 **敏感应用自动保护**，自动在常见密码管理器及系统凭据提示（KeePass / KeePassXC / 1Password / Bitwarden / Enpass / CredentialUIBroker 等）中静默跳过输入触发；同时支持在设置中自定义全局排除应用列表。
-- **桌面安全与本地加密**：
-  - 支持在设置中开启 **本机加密短语库 (DPAPI)**，使用 Windows DPAPI 对 `Data/library.dat` 及自动备份进行当前账户级本地加密（导出 `.qkeys` 时会提醒以明文导出以便跨机迁移）。
-  - 恢复外部 `.qkeys` 备份时自动扫描并提示包含的可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标时弹出二次确认。
+  - 默认开启 **敏感应用自动保护**，焦点进入常见密码管理器、锁屏及系统凭据提示（KeePass / KeePassXC / 1Password / Bitwarden / Enpass / ProtonPass / NordPass / Keeper / CredentialUIBroker / LockApp 等）或自定义排除应用时，键盘钩子直接提前跳过、零触碰按键状态，全局快捷键与 Spotlight 亦拒绝向其注入文本。
+- **桌面纵深安全与防跳板加固**：
+  - **极简零第三方依赖**：仅依赖微软官方 `windows-sys`，无遥测、无后台联网（仅在用户主动点击检查更新时访问 GitHub Releases）。
+  - 支持在设置中开启 **本机加密短语库 (DPAPI)**，使用 Windows DPAPI 对 `Data/library.dat`、自动备份及 `usage.dat` 进行当前账户级本地加密，并在释放原生解密缓冲前执行内存清零（导出 `.qkeys` 时会提醒以明文导出以便跨机迁移）。
+  - 恢复外部 `.qkeys` 备份时自动扫描并明文列出高风险可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标（涵盖裸命令名如 `cmd`/`powershell`、`%COMSPEC%` 环境变量、UNC 路径、非常规协议、RTLO 伪装字符与脚本/镜像扩展名）时强制二次确认。
   - 启动时启用 `LOAD_LIBRARY_SEARCH_SYSTEM32` 防便携目录 DLL 劫持、声明 `asInvoker` 最小权限清单、使用命名 Mutex 保证单实例运行。
-  - 应用内自动更新强制校验 GitHub 官方发布域名与 `SHA256SUMS.txt` 完整 64 位 SHA-256 哈希，校验通过后无临时批处理文件安全热替换并保留 `Data/`。
+  - 应用内自动更新锁定 `System32` 绝对路径 `powershell.exe`、强制校验 GitHub 官方发布域名与重定向目标、校验 PE 头与 `SHA256SUMS.txt` 完整 64 位 SHA-256，并在替换前二次校验哈希防止本地 TOCTOU 篡改。
 - **Spotlight 风格多屏快捷搜索**：默认 `Ctrl+Alt+Space` 唤出，自动在当前活动显示器居中弹出；支持多词分词匹配（名称、正文、触发串、路径/网址、分组）、置顶与常用频次优先排序，以及底部实时单行预览。
 - **分组、置顶与优先级排序**：支持自定义分组筛选、置顶星标（★）以及菜单中一键上移/下移调整条目匹配顺序。
 - **系统集成与定时暂停**：支持开机自启动、启动时静默收起到托盘（`--minimized`）、全局暂停快捷键、托盘定时暂停（5 / 15 分钟自动恢复）以及实时响应 Windows 深浅色切换与跨屏 DPI 变化。
@@ -143,15 +144,16 @@ cargo build --release
   | `{date:YYYY/MM/DD}` | Custom date/time format (`YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`) |
   | `{clipboard}` | Inserts current clipboard text |
   | `{cursor}` | Repositions the caret back to this marker after expansion |
-- **Clipboard Auto-Restore & Privacy Isolation**: Optional clipboard preservation restores your previous clipboard after pasting, while marking clipboard writes with Windows `CanIncludeInClipboardHistory = 0` and `ExcludeClipboardContentFromMonitorProcessing` to prevent leakage into `Win+V` history or cloud sync. Optional `Shift+Enter` mode keeps multi-line snippets safe in chat apps.
-- **Window / Process Filtering & Sensitive App Guard**:
+- **Clipboard Auto-Restore & Triple Privacy Isolation**: Optional clipboard preservation restores your previous clipboard after pasting, while marking clipboard writes with Windows `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, and `CanUploadToCloudClipboard = 0` to prevent leakage into clipboard monitors, `Win+V` history, or cloud sync. Optional `Shift+Enter` mode keeps multi-line snippets safe in chat apps.
+- **Window / Process Filtering & Zero-Touch Sensitive App Guard**:
   - Match rules by window title, executable name (`exe:notepad.exe` or `code.exe`), `!` exclusion prefix, and comma/semicolon-separated conditions (e.g. `exe:notepad.exe, !Admin`).
-  - Built-in **Auto-guard password apps** (enabled by default) automatically pauses text triggers inside common password managers and Windows credential prompts (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, CredentialUIBroker, etc.), alongside a custom global excluded apps list.
-- **Desktop Security & Local Vault Encryption**:
-  - Optional **Encrypt library (DPAPI)** encrypts `Data/library.dat` and automatic backups to the current Windows user account (exporting `.qkeys` warns that exports are plaintext for cross-PC portability).
-  - Restoring `.qkeys` files inspects and highlights any executable/script/external-protocol `open` rules; running high-risk `open` targets triggers an explicit confirmation dialog.
+  - Built-in **Auto-guard password apps** (enabled by default) short-circuits the keyboard hook before `ToUnicodeEx` and blocks hotkey/Spotlight text injection inside common password managers and Windows credential/lock prompts (KeePass, KeePass2, KeePassXC, 1Password, Bitwarden, Enpass, ProtonPass, NordPass, Keeper, CredentialUIBroker, LockApp, etc.), alongside a custom global excluded apps list.
+- **Defense-in-Depth Security & Local Vault Encryption**:
+  - **Minimal attack surface**: Only depends on Microsoft's `windows-sys` crate—no telemetry, no background network calls unless you explicitly check for updates.
+  - Optional **Encrypt library (DPAPI)** encrypts `Data/library.dat`, automatic backups, and `Data/usage.dat` to the current Windows user account, volatile-zeroizing decrypted DPAPI buffers before freeing memory (exporting `.qkeys` warns that exports are plaintext for cross-PC portability).
+  - Restoring `.qkeys` files inspects and lists risky executable/script/external-protocol `open` targets before import; executing high-risk `open` targets (including bare commands like `cmd`/`powershell`, `%ENV%` expansions, UNC paths, non-standard URI schemes, BiDi/RTLO spoofing, and script/image extensions) forces explicit confirmation.
   - Hardened with `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` anti-DLL-hijacking, an explicit `asInvoker` manifest, and a named single-instance mutex.
-  - Fail-closed in-app auto-updater enforces a strict GitHub Releases HTTPS host allowlist and mandatory 64-hex SHA-256 checksum verification (`SHA256SUMS.txt`) with env-parameterized self-replacement preserving `Data/`.
+  - Fail-closed in-app auto-updater invokes PowerShell strictly from `System32`, enforces a strict GitHub Releases HTTPS host & redirect allowlist, verifies PE header, binary size bounds, and mandatory 64-hex SHA-256 checksums (`SHA256SUMS.txt`), and re-verifies SHA-256 right before self-replacement to prevent local TOCTOU tampering.
 - **Multi-Monitor Spotlight Quick Search**: Press `Ctrl+Alt+Space` anywhere to summon a centered popup on the active monitor. Supports multi-term search (name, body, trigger, path/URL, group), pinned & frequency-ranked results, and live single-line preview.
 - **Groups, Pinning & Priority Reordering**: Organize snippets with custom groups, pin favorites (`★`), and move items up/down to control matching priority.
 - **System Integration**: Built-in **Launch at startup**, **Start minimized to tray** (`--minimized`), **Global pause hotkey**, tray **Pause for 5 / 15 min** auto-resume, live Windows Dark/Light theme tracking, and seamless mixed-DPI monitor switching.

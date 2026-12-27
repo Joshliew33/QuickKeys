@@ -13,10 +13,20 @@ use windows_sys::Win32::{
 };
 
 const VAULT_MAGIC: &[u8] = b"QKDPAPI1\0";
+const MAX_LIBRARY_BYTES: u64 = 16 * 1024 * 1024;
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn is_encrypted_bytes(raw: &[u8]) -> bool {
     raw.starts_with(VAULT_MAGIC)
+}
+
+unsafe fn zeroize_raw(ptr: *mut u8, len: usize) {
+    for i in 0..len {
+        unsafe {
+            std::ptr::write_volatile(ptr.add(i), 0);
+        }
+    }
+    std::sync::atomic::compiler_fence(Ordering::SeqCst);
 }
 
 fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
@@ -69,13 +79,19 @@ fn unprotect(cipher: &[u8]) -> Result<Vec<u8>, String> {
                     .to_owned(),
             );
         }
-        let plain = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let len = output.cbData as usize;
+        let plain = std::slice::from_raw_parts(output.pbData, len).to_vec();
+        zeroize_raw(output.pbData, len);
         LocalFree(output.pbData.cast());
         Ok(plain)
     }
 }
 
 pub fn read_text(path: &Path) -> Result<(String, bool), String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_LIBRARY_BYTES {
+        return Err(crate::lang::tr("短语库文件过大，已取消读取。").to_owned());
+    }
     let raw = fs::read(path).map_err(|e| e.to_string())?;
     if is_encrypted_bytes(&raw) {
         let plain = unprotect(&raw[VAULT_MAGIC.len()..])?;
@@ -112,10 +128,16 @@ pub fn write_atomic(path: &Path, text: &str, encrypt: bool) -> Result<(), String
 }
 
 pub fn write_backup(path: &Path, text: &str, encrypt: bool) -> Result<(), String> {
-    let bytes = if encrypt {
-        protect(text.as_bytes())?
-    } else {
-        text.as_bytes().to_vec()
-    };
-    fs::write(path, bytes).map_err(|e| e.to_string())
+    write_atomic(path, text, encrypt)
+}
+
+pub fn sync_backup_encryption(path: &Path, encrypt: bool) {
+    if !path.is_file() {
+        return;
+    }
+    if let Ok((text, was_enc)) = read_text(path)
+        && was_enc != encrypt
+    {
+        let _ = write_atomic(path, &text, encrypt);
+    }
 }

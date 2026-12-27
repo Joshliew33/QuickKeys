@@ -9,6 +9,7 @@ struct State {
     window: usize,
     owner: usize,
     boundary: bool,
+    blocked: bool,
     guard_sensitive: bool,
     excludes: Vec<String>,
     entries: Vec<(usize, trigger::Options, trigger::Matcher)>,
@@ -105,6 +106,33 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                 if h.is_null() {
                     return CallNextHookEx(null_mut(), code, w, l);
                 }
+                // Zero-touch fast path: when switching to a sensitive or excluded window,
+                // immediately reset matcher state and skip ToUnicodeEx completely.
+                let skip_window = STATE.with(|cell| {
+                    let Ok(mut s) = cell.try_borrow_mut() else {
+                        return true;
+                    };
+                    if s.owner == h as usize {
+                        return true;
+                    }
+                    if s.window != h as usize {
+                        s.window = h as usize;
+                        s.boundary = true;
+                        for (_, _, m) in &mut s.entries {
+                            *m = Default::default();
+                        }
+                        let proc_name = process_name(h);
+                        let is_sens = s.guard_sensitive && trigger::is_sensitive_app(&proc_name);
+                        let is_excl = !is_sens
+                            && !s.excludes.is_empty()
+                            && trigger::is_excluded(&proc_name, &query(h), &s.excludes);
+                        s.blocked = is_sens || is_excl;
+                    }
+                    s.blocked
+                });
+                if skip_window {
+                    return CallNextHookEx(null_mut(), code, w, l);
+                }
                 let plain = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
                     .iter()
                     .all(|k| GetAsyncKeyState(*k as i32) >= 0);
@@ -115,6 +143,7 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                         if let Ok(mut s) = cell.try_borrow_mut()
                             && s.window == h as usize
                             && s.owner != h as usize
+                            && !s.blocked
                         {
                             for (_, _, m) in &mut s.entries {
                                 m.backspace();
@@ -149,15 +178,12 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                     let Ok(mut s) = cell.try_borrow_mut() else {
                         return false;
                     };
-                    if !printable || s.window != h as usize || s.owner == h as usize {
-                        s.window = h as usize;
+                    if !printable || s.blocked || s.owner == h as usize {
                         s.boundary = true;
                         for (_, _, m) in &mut s.entries {
-                            *m = Default::default()
+                            *m = Default::default();
                         }
-                        if !printable || s.owner == h as usize {
-                            return false;
-                        }
+                        return false;
                     }
                     let st = &mut *s;
                     let c = out[0] as u8;
@@ -294,6 +320,7 @@ unsafe fn mark_clipboard_private() {
         for name in [
             w!("ExcludeClipboardContentFromMonitorProcessing"),
             w!("CanIncludeInClipboardHistory"),
+            w!("CanUploadToCloudClipboard"),
         ] {
             let fmt = RegisterClipboardFormatW(name);
             if fmt != 0 {

@@ -158,6 +158,7 @@ fn match_single(pattern: &str, title_low: &str, proc_low: &str, proc_stem: &str)
 #[cfg(any(windows, test))]
 pub const BUILTIN_SENSITIVE_APPS: &[&str] = &[
     "keepass.exe",
+    "keepass2.exe",
     "keepassxc.exe",
     "1password.exe",
     "bitwarden.exe",
@@ -165,9 +166,14 @@ pub const BUILTIN_SENSITIVE_APPS: &[&str] = &[
     "roboform.exe",
     "lastpass.exe",
     "dashlane.exe",
+    "protonpass.exe",
+    "nordpass.exe",
+    "keeper.exe",
+    "keeperpasswordmanager.exe",
     "credentialuibroker.exe",
     "consent.exe",
     "logonui.exe",
+    "lockapp.exe",
 ];
 
 #[cfg(any(windows, test))]
@@ -178,11 +184,26 @@ pub fn is_sensitive_app(process: &str) -> bool {
 
 #[cfg(any(windows, test))]
 pub fn is_risky_open_target(target: &str) -> bool {
+    if target.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+            )
+    }) {
+        return true;
+    }
     let s = target.trim().trim_matches(['"', '\'']).trim();
     if s.is_empty() {
         return false;
     }
     if s.starts_with("\\\\") || s.starts_with("//") {
+        return true;
+    }
+    // Environment variable expansion such as %COMSPEC% or %SystemRoot%\...
+    if let Some(first_pct) = s.find('%')
+        && s[first_pct + 1..].contains('%')
+    {
         return true;
     }
     if let Some(colon) = s.find(':') {
@@ -199,13 +220,59 @@ pub fn is_risky_open_target(target: &str) -> bool {
             return !matches!(scheme.as_str(), "http" | "https" | "mailto");
         }
     }
-    let lower = s.to_ascii_lowercase();
-    const RISKY_EXTS: &[&str] = &[
-        ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-        ".wsh", ".hta", ".scr", ".pif", ".com", ".msi", ".msp", ".reg", ".lnk", ".cpl", ".msc",
-        ".jar", ".py", ".dll", ".ocx", ".inf",
+    // Check both the full path (trimmed of trailing spaces/dots) and the first whitespace token
+    // to catch targets with arguments (e.g. "cmd.exe /c ...") or trailing dots ("run.bat.").
+    let candidates = [
+        s.trim_end_matches([' ', '.']),
+        s.split_whitespace()
+            .next()
+            .unwrap_or(s)
+            .trim_matches(['"', '\''])
+            .trim_end_matches([' ', '.']),
     ];
-    RISKY_EXTS.iter().any(|ext| lower.ends_with(ext))
+    const RISKY_EXTS: &[&str] = &[
+        ".exe", ".bat", ".cmd", ".ps1", ".ps2", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse",
+        ".wsf", ".wsh", ".hta", ".scr", ".pif", ".com", ".msi", ".msp", ".reg", ".lnk", ".cpl",
+        ".msc", ".jar", ".py", ".pyw", ".sh", ".dll", ".ocx", ".inf", ".url", ".scf", ".chm",
+        ".iso", ".img", ".vhd", ".vhdx", ".appref-ms", ".application", ".gadget", ".diagcab",
+        ".settingcontent-ms", ".library-ms", ".searchconnector-ms", ".website", ".msh", ".msh1",
+        ".msh2",
+    ];
+    const RISKY_BARE_COMMANDS: &[&str] = &[
+        "cmd",
+        "powershell",
+        "pwsh",
+        "wscript",
+        "cscript",
+        "mshta",
+        "regedit",
+        "rundll32",
+        "msiexec",
+        "certutil",
+        "bitsadmin",
+        "schtasks",
+        "sc",
+        "net",
+        "net1",
+        "reg",
+        "wsl",
+        "bash",
+        "conhost",
+        "taskkill",
+        "forfiles",
+        "pcalua",
+    ];
+    for cand in candidates {
+        let lower = cand.to_ascii_lowercase();
+        if RISKY_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+            return true;
+        }
+        let leaf = lower.rsplit(['\\', '/']).next().unwrap_or(&lower);
+        if RISKY_BARE_COMMANDS.contains(&leaf) {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(any(windows, test))]
@@ -428,17 +495,27 @@ mod tests {
     fn sensitive_and_risky_targets() {
         assert!(is_sensitive_app("KeePassXC.exe"));
         assert!(is_sensitive_app("1password.exe"));
+        assert!(is_sensitive_app("ProtonPass.exe"));
+        assert!(is_sensitive_app("LockApp.exe"));
         assert!(is_sensitive_app("CredentialUIBroker.exe"));
         assert!(!is_sensitive_app("notepad.exe"));
 
         assert!(!is_risky_open_target("https://example.com/docs"));
         assert!(!is_risky_open_target("mailto:test@example.com"));
         assert!(!is_risky_open_target(r"C:\Users\demo\notes.txt"));
+        assert!(!is_risky_open_target(r"C:\Users\demo\report.pdf"));
         assert!(is_risky_open_target(r"\\fileserver\share\run.txt"));
         assert!(is_risky_open_target("ms-msdt:/id PCWDiagnostic"));
         assert!(is_risky_open_target("javascript:alert(1)"));
         assert!(is_risky_open_target(r"C:\Tools\setup.bat"));
+        assert!(is_risky_open_target(r"C:\Tools\setup.bat."));
         assert!(is_risky_open_target("calc.exe"));
+        assert!(is_risky_open_target("cmd"));
+        assert!(is_risky_open_target("powershell"));
+        assert!(is_risky_open_target("cmd.exe /c whoami"));
+        assert!(is_risky_open_target("%COMSPEC%"));
+        assert!(is_risky_open_target(r"C:\Downloads\disk.iso"));
+        assert!(is_risky_open_target("invoice\u{202E}gpj.txt"));
         assert!(is_risky_open_target(r#""C:\Scripts\deploy.ps1""#));
     }
 }

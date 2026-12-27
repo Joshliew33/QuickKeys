@@ -7,16 +7,28 @@
 | `1.0.x` | Yes / 支持 |
 | `< 1.0` | No / 不再维护 |
 
-## Security Architecture / 安全设计概览
+## Security Architecture / 纵深安全架构
 
-QuickKeys is designed as an offline-first Windows desktop utility with layered local protections:
+QuickKeys is built to be auditable, minimal-dependency, offline-first, and resistant to both **data leakage** and **abuse as a local execution / lateral pivot**:
 
-- **Local-only storage**: Phrase libraries are stored locally under `Data/` and never uploaded to third-party servers.
-- **Optional DPAPI encryption**: Users can enable Windows DPAPI encryption in Preferences to bind `Data/library.dat` and automatic backups to the current Windows user account.
-- **Sensitive app auto-guard**: Enabled by default to pause text expansion inside common password managers and Windows credential prompts (`KeePass`, `KeePassXC`, `1Password`, `Bitwarden`, `Enpass`, `CredentialUIBroker`, `consent.exe`, `logonui.exe`, etc.).
-- **Clipboard privacy isolation**: Clipboard writes set Windows `CanIncludeInClipboardHistory = 0` and `ExcludeClipboardContentFromMonitorProcessing` flags to avoid leaking expanded snippets to `Win+V` history or cloud sync.
-- **Fail-closed auto-updater**: Enforces HTTPS with a strict GitHub Releases host allowlist and mandatory 64-hex SHA-256 verification against `SHA256SUMS.txt`.
-- **OS hardening**: Uses `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` to prevent portable-directory DLL hijacking, declares an `asInvoker` manifest, and enforces a single-instance mutex.
+### 1. Minimal Attack Surface & Verifiable Builds / 极简攻击面与可验证构建
+- **Single direct dependency**: Only Microsoft's `windows-sys` crate is used—no third-party networking frameworks, browser engines, or background telemetry SDKs.
+- **Offline by default**: QuickKeys never connects to the internet unless the user explicitly clicks **Check for Updates**.
+- **Verifiable releases**: Every GitHub Release publishes `SHA256SUMS.txt` and (from upcoming releases onward) GitHub Build Provenance Attestations so downloaded binaries can be cryptographically tied back to this public repository's GitHub Actions build.
+
+### 2. Anti-Leakage Protections / 防资料泄露
+- **Zero-touch sensitive app guard (enabled by default)**: When focus enters password managers or Windows credential/lock prompts (`KeePass`, `KeePass2`, `KeePassXC`, `1Password`, `Bitwarden`, `Enpass`, `RoboForm`, `LastPass`, `Dashlane`, `ProtonPass`, `NordPass`, `Keeper`, `CredentialUIBroker`, `consent.exe`, `logonui.exe`, `lockapp.exe`) or user-excluded apps, the keyboard hook short-circuits before calling `ToUnicodeEx` or updating matcher bitmasks, and global hotkeys / Spotlight also refuse text injection into those windows.
+- **No keystroke history**: Text trigger matching uses prefix bitmasks only—typed characters are never logged to memory or disk.
+- **Triple Windows clipboard privacy isolation**: Clipboard writes set `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, and `CanUploadToCloudClipboard = 0` to keep pasted snippets out of third-party clipboard monitors, `Win+V` history, and cloud sync.
+- **Opt-in Windows DPAPI encryption + memory zeroization**: Enabling DPAPI encrypts `Data/library.dat`, automatic backups (`previous.qkeys`, `before-restore.qkeys`), and `Data/usage.dat` to the current Windows user account. Decrypted native DPAPI buffers are volatile-zeroized before `LocalFree`, and library reads enforce a 16 MB size cap.
+
+### 3. Anti-Pivot & Anti-Hijacking Protections / 防漏洞利用与跳板攻击
+- **Hardened `Action::Open` & `.qkeys` restore**: Blocks control characters; detects and forces explicit confirmation for UNC paths, non-`http`/`https`/`mailto` URI schemes, environment variable expansions (`%COMSPEC%`), bare Windows shell/LOLBin names (`cmd`, `powershell`, `pwsh`, `mshta`, `rundll32`, `certutil`, etc.), trailing-dot/argument tricks, Unicode BiDi/RTLO spoofing characters, and executable/script/container extensions. Restoring external `.qkeys` files explicitly previews risky `open` targets before import.
+- **Fail-closed auto-updater with TOCTOU protection**:
+  - Invokes PowerShell strictly via `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` (immune to portable-folder `powershell.exe` hijacking).
+  - Enforces TLS 1.2, strict GitHub Releases HTTPS host allowlist, path-traversal/encoding rejection, redirect final-host verification, PE (`MZ`) header & binary size bounds, and mandatory 64-hex SHA-256 verification against `SHA256SUMS.txt`.
+  - Re-verifies the staged binary's SHA-256 digest immediately before self-replacement to prevent local TOCTOU tampering.
+- **OS hardening**: `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` prevents portable-folder DLL hijacking; manifest declares least-privilege `asInvoker`; named mutex `Local\QuickKeys_SingleInstance_v1` isolates single-instance locking to the current user session; autostart registry entries quote the executable path and reject quote/control-character injection.
 
 ## Reporting a Vulnerability / 报告安全漏洞
 
