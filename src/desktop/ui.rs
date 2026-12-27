@@ -1128,13 +1128,14 @@ impl Panel {
                     };
                     self.prefs ^= bit;
                     self.apply();
+                    night::toggle_anim(self.win, self.ctrl(id as i32), self.prefs & bit != 0);
                     self.save_ui()?;
                     night::toast(self.win, crate::lang::tr("设置已保存。"), false);
                 }
                 68 => {
                     let next = !autostart_enabled();
                     set_autostart(next)?;
-                    night::toggle(self.ctrl(68), next);
+                    night::toggle_anim(self.win, self.ctrl(68), next);
                     night::toast(
                         self.win,
                         if next {
@@ -1148,6 +1149,7 @@ impl Panel {
                 78 => {
                     self.prefs ^= 1 << 18;
                     self.apply();
+                    night::toggle_anim(self.win, self.ctrl(78), self.sensitive_guard());
                     self.save_ui()?;
                     night::toast(
                         self.win,
@@ -1197,7 +1199,7 @@ impl Panel {
                         &self.path.with_file_name("usage.dat"),
                         self.encrypted,
                     );
-                    night::toggle(self.ctrl(119), self.encrypted);
+                    night::toggle_anim(self.win, self.ctrl(119), self.encrypted);
                     night::toast(
                         self.win,
                         if self.encrypted {
@@ -1211,6 +1213,7 @@ impl Panel {
                 120 => {
                     self.prefs ^= 1 << 19;
                     self.apply();
+                    night::toggle_anim(self.win, self.ctrl(120), self.auto_update_check());
                     self.save_ui()?;
                     night::toast(
                         self.win,

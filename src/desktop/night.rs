@@ -1642,7 +1642,7 @@ impl Canvas {
         let focus = d.itemState & ODS_FOCUS != 0;
 
         // Anti-aliased toggle switches
-        if matches!(id, 20 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119 | 120) {
+        if is_toggle_id(id as i32) {
             let on = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) != 0 };
             let t = progress(h, on);
             let off_track = if c.light { 0xcbd2e0 } else { 0x2c3242 };
@@ -1651,13 +1651,18 @@ impl Canvas {
             let track_w = px(34);
             let track_h = px(18);
             let y = (height - track_h) / 2;
-            let right_side = matches!(id, 52..=56 | 58 | 66..=68 | 78 | 119 | 120);
+            let right_side = id >= 52;
             let x = if right_side { w - track_w - px(8) } else { 0 };
+            let track_border = if focus {
+                blend(fill, c.accent, if c.light { 0.7 } else { 0.55 })
+            } else {
+                fill
+            };
             self.aa_rect(
                 [x, y, track_w, track_h],
                 bg,
                 fill,
-                if focus { c.text } else { fill },
+                track_border,
                 track_h as f32 * 0.5,
             );
             let dot_d = px(12);
@@ -2015,10 +2020,27 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
     }
 }
 
+fn is_toggle_id(id: i32) -> bool {
+    matches!(id, 20 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119 | 120)
+}
+
 pub fn toggle(b: HWND, on: bool) {
     unsafe {
+        ANIM.with(|a| a.borrow_mut().retain(|x| x.0 != b as usize));
         SetWindowLongPtrW(b, GWLP_USERDATA, on as isize);
         InvalidateRect(b, null(), 1);
+    }
+}
+
+pub fn toggle_anim(win: HWND, b: HWND, on: bool) {
+    unsafe {
+        SetWindowLongPtrW(b, GWLP_USERDATA, on as isize);
+        if MOTION.get() {
+            animate(win, b, on);
+        } else {
+            ANIM.with(|a| a.borrow_mut().retain(|x| x.0 != b as usize));
+        }
+        InvalidateRect(b, null(), 0);
     }
 }
 
@@ -2256,10 +2278,12 @@ fn animate(win: HWND, h: HWND, to: bool) {
 
 pub fn hover(win: HWND, h: HWND) {
     unsafe {
+        let cid = GetDlgCtrlID(h);
         let next = if MOTION.get()
             && GetParent(h) == win
+            && !is_toggle_id(cid)
             && matches!(
-                GetDlgCtrlID(h),
+                cid,
                 1 | 2
                     | 6
                     | 8..=17
@@ -2268,9 +2292,7 @@ pub fn hover(win: HWND, h: HWND) {
                     | 51
                     | 57
                     | 69..=74
-                    | 78..=89
-                    | 119
-                    | 120
+                    | 79..=89
             ) {
             h as usize
         } else {
