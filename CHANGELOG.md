@@ -2,6 +2,12 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [1.0.2] - 2026-12-27
+
+### Added
+- **Startup auto-update notification**: Performs a silent, anonymous check against GitHub Releases 5 seconds after launch (silent when up to date or offline). Notifies via a non-intrusive Windows tray balloon when running minimized to tray, or a confirmation prompt when visible; clicking the tray notification opens Preferences directly.
+- **Opt-out Preferences toggle**: Added **Auto-check updates on startup (启动时自动检查更新)** under Preferences → About & Updates (enabled by default; toggle off anytime for 100% offline operation). Downloads never start without explicit user approval.
+
 ## [1.0.1] - 2026-12-27
 
 ### Security
