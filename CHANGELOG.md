@@ -2,6 +2,11 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [1.0.4] - 2026-12-27
+
+### Fixed
+- **Root-caused and eliminated rapid scroll-through into background apps**: Removed `WM_SETREDRAW(FALSE)` / `WM_SETREDRAW(TRUE)` calls on the top-level window inside `night::reflow()`. Because `DefWindowProc` clears `WS_VISIBLE` while `WM_SETREDRAW(FALSE)` is active, rapid wheel ticks arriving mid-reflow were hit-tested straight through QuickKeys into underlying windows (such as Chrome). Kept flicker-free repositioning via `BeginDeferWindowPos` + `SWP_NOREDRAW` + double-buffered `RedrawWindow`, and skipped redundant editor scrollbar refresh while in Settings.
+
 ## [1.0.3] - 2026-12-27
 
 ### Fixed
