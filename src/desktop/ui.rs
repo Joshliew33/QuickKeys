@@ -331,7 +331,7 @@ impl Panel {
             ] {
                 button(id, label, 0, 0, 100);
             }
-            let ver_ctrl = add(25, w!("STATIC"), "", 0, 0, 200, 36, 0);
+            let ver_ctrl = add(25, w!("STATIC"), "", 0, 0, 200, 36, 0x4200);
             set(
                 ver_ctrl,
                 &format!(
@@ -1648,12 +1648,12 @@ impl Panel {
         for ev in updater::drain_events() {
             updater::set_busy(false);
             match ev {
-                updater::UpdateEvent::UpToDate(tag) => {
+                updater::UpdateEvent::UpToDate(_tag) => {
                     updater::set_cached_release(None);
                     set(
                         self.ctrl(25),
                         &format!(
-                            "QuickKeys v{}  ·  {} ({tag})",
+                            "QuickKeys v{}  ·  {}",
                             updater::VERSION,
                             crate::lang::tr("已是最新版本")
                         ),

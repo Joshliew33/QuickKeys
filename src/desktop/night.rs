@@ -82,7 +82,8 @@ thread_local! {
     static CAPTURE_ID: Cell<usize> = const { Cell::new(0) };
     static LIST_HOVER: Cell<(usize, i32)> = const { Cell::new((0, -1)) };
     static POPUP_META: RefCell<(usize, String, String)> = const { RefCell::new((0, String::new(), String::new())) };
-    static TOAST: RefCell<Option<(String, bool, std::time::Instant)>> = const { RefCell::new(None) };
+    static TOAST_WIN: Cell<usize> = const { Cell::new(0) };
+    static TOAST_DATA: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) };
     static VIEW: Cell<layout::View> = Cell::new(layout::View::default());
     static OFFSET: Cell<i32> = const { Cell::new(0) };
     static SCALE: Cell<i32> = const { Cell::new(100) };
@@ -152,13 +153,136 @@ pub fn set_popup_meta(count: usize, app: &str, preview: &str) {
     });
 }
 
+unsafe extern "system" fn toast_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    unsafe {
+        match m {
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(h, &mut ps);
+                if !dc.is_null() {
+                    let mut r = RECT::default();
+                    GetClientRect(h, &mut r);
+                    let c = colors();
+                    TOAST_DATA.with(|d| {
+                        let (ref msg, warn) = *d.borrow();
+                        let dot = if warn { 0xff9d6c } else { 0x4be3a5 };
+                        let fill = if c.light {
+                            0x1e2235
+                        } else {
+                            blend(c.well, dot, 0.14)
+                        };
+                        let draw = |canvas: Canvas| {
+                            canvas.solid([0, 0, r.right, r.bottom], fill);
+                            canvas.aa_rect(
+                                [px(14), r.bottom / 2 - px(4), px(8), px(8)],
+                                fill,
+                                dot,
+                                dot,
+                                px(4) as f32,
+                            );
+                            canvas.text(
+                                msg,
+                                [px(28), 0, r.right - px(40), r.bottom],
+                                0xf6f7ff,
+                                13,
+                                false,
+                            );
+                        };
+                        if let Some(buf) = BackBuffer::new(dc, 0, 0, r.right, r.bottom) {
+                            draw(Canvas(buf.dc()));
+                        } else {
+                            draw(Canvas(dc));
+                        }
+                    });
+                }
+                EndPaint(h, &ps);
+                0
+            }
+            WM_TIMER if w == 1 => {
+                KillTimer(h, 1);
+                ShowWindow(h, SW_HIDE);
+                0
+            }
+            WM_LBUTTONUP => {
+                KillTimer(h, 1);
+                ShowWindow(h, SW_HIDE);
+                0
+            }
+            _ => DefWindowProcW(h, m, w, l),
+        }
+    }
+}
+
 pub fn toast(win: HWND, text: &str, warn: bool) {
-    TOAST.with(|t| {
-        *t.borrow_mut() = Some((text.to_owned(), warn, std::time::Instant::now()));
+    TOAST_DATA.with(|d| {
+        let mut d = d.borrow_mut();
+        d.0 = text.to_owned();
+        d.1 = warn;
     });
     unsafe {
-        SetTimer(win, 85, 2400, None);
-        InvalidateRect(win, null(), 0);
+        let mut h = TOAST_WIN.get() as HWND;
+        if h.is_null() || IsWindow(h) == 0 {
+            let class = w!("QuickKeysToast");
+            let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null());
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(toast_proc),
+                hInstance: instance,
+                lpszClassName: class,
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                ..Default::default()
+            });
+            h = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class,
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                240,
+                38,
+                win,
+                null_mut(),
+                instance,
+                null(),
+            );
+            if h.is_null() {
+                return;
+            }
+            TOAST_WIN.set(h as usize);
+        }
+        let dot = if warn { 0xff9d6c } else { 0x4be3a5 };
+        let dark: u32 = 1;
+        let round: u32 = 2; // DWMWCP_ROUND
+        let border = rgb(blend(colors().well, dot, 0.55));
+        for (attr, val) in [(20, dark), (33, round), (34, border)] {
+            DwmSetWindowAttribute(h, attr, (&val as *const u32).cast(), 4);
+        }
+        if IsWindowVisible(win) == 0 {
+            return;
+        }
+        let mut wr = RECT::default();
+        GetWindowRect(win, &mut wr);
+        let win_w = (wr.right - wr.left).max(px(300));
+        let text_w = text
+            .chars()
+            .map(|ch| if ch.is_ascii() { px(8) } else { px(14) })
+            .sum::<i32>();
+        let tw = (text_w + px(48)).clamp(px(170), (win_w - px(48)).max(px(170)));
+        let th = px(38);
+        let tx = wr.left + (win_w - tw) / 2;
+        let ty = wr.bottom - th - px(26);
+        SetWindowPos(
+            h,
+            HWND_TOP,
+            tx,
+            ty,
+            tw,
+            th,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        InvalidateRect(h, null(), 0);
+        SetTimer(h, 1, 2400, None);
     }
 }
 
@@ -984,44 +1108,6 @@ impl Canvas {
                 _ => {}
             }
         }
-
-        // Draw non-blocking toast pill if active
-        TOAST.with(|t| {
-            let mut slot = t.borrow_mut();
-            if let Some((ref msg, warn, start)) = *slot {
-                if start.elapsed().as_millis() > 2400 {
-                    *slot = None;
-                    return;
-                }
-                let tw = (msg.chars().count() as i32 * px(12) + px(48))
-                    .clamp(px(180), (r.right - px(48)).max(px(180)));
-                let th = px(38);
-                let tx = (r.right - tw) / 2;
-                let ty = r.bottom - th - px(18);
-                let dot = if warn { 0xff9d6c } else { 0x4be3a5 };
-                let fill = if c.light {
-                    0x1e2235
-                } else {
-                    blend(c.well, dot, 0.14)
-                };
-                let border = blend(fill, dot, 0.6);
-                self.aa_rect([tx, ty, tw, th], c.base, fill, border, px(19) as f32);
-                self.aa_rect(
-                    [tx + px(14), ty + th / 2 - px(4), px(8), px(8)],
-                    fill,
-                    dot,
-                    dot,
-                    px(4) as f32,
-                );
-                self.text(
-                    msg,
-                    [tx + px(28), ty, tw - px(40), th],
-                    0xf6f7ff,
-                    13,
-                    false,
-                );
-            }
-        });
     }
 
     fn draw(&self, d: &DRAWITEMSTRUCT) {
@@ -1493,12 +1579,6 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 if empty {
                     KillTimer(h, 83);
                 }
-                Some(0)
-            }
-            WM_TIMER if w == 85 && !popup => {
-                KillTimer(h, 85);
-                TOAST.with(|t| *t.borrow_mut() = None);
-                InvalidateRect(h, null(), 0);
                 Some(0)
             }
             WM_COMMAND if !popup && matches!(w >> 16, 0x100 | 0x200) => {
