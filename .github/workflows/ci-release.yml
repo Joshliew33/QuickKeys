@@ -181,27 +181,23 @@ jobs:
           ## QuickKeys $tag (Windows x64 Portable)
 
           ### 简体中文
-          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。升级旧版时请先退出旧程序并保留 ``Data/``，也可直接在旧版「设置 → 检查更新」一键完成 SHA-256 校验并热升级。
-          - **本版重点（纵深安全加固）**：
-            - **自动更新防劫持与防 TOCTOU**：锁定调用 ``%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`` 防止便携目录劫持；拦截 URL 路径穿越/编码绕过并校验重定向最终域名、PE ``MZ`` 头与文件体积；替换前二次校验 64 位 SHA-256 防止本地竞态篡改
-            - **敏感应用零触碰 + 快捷键/Spotlight 防线**：焦点进入密码管理器、锁屏或自定义排除应用时，键盘钩子在 ``ToUnicodeEx`` 前直接短路放行，并扩展内置保护名单（新增 KeePass2 / ProtonPass / NordPass / Keeper / LockApp）；全局快捷键与 Spotlight 同步禁止向敏感应用注入文本
-            - **剪贴板三重隐私隔离**：补全 ``CanUploadToCloudClipboard = 0``，与 ``CanIncludeInClipboardHistory = 0``、``ExcludeClipboardContentFromMonitorProcessing`` 共同隔离监听工具、``Win+V`` 历史与云同步
-            - **防命令跳板（``open`` 与 ``.qkeys`` 恢复加固）**：拦截控制字符，识别裸命令名（``cmd`` / ``powershell`` / ``mshta`` / ``rundll32`` 等）、``%ENV%`` 环境变量、尾随点/参数绕过、Unicode RTLO 伪装及扩展脚本/镜像后缀；恢复 ``.qkeys`` 时明文列出高风险目标
-            - **DPAPI 加密库与注册表加固**：释放原生 DPAPI 解密缓冲前执行 ``write_volatile`` 内存清零、16 MB 读取上限、全量原子备份、同步加密 ``before-restore.qkeys`` 与 ``usage.dat``，并校验开机自启动路径防引号/控制字符注入
-            - **MIT 开源协议与可验证构建**：随便携包附带 ``LICENSE``，并自动签发 GitHub Build Provenance 构建溯源证明
+          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」一键校验 SHA-256 并热升级，或退出旧版后保留 ``Data/`` 替换 ``QuickKeys.exe``。
+          - **本版更新（$tag）**：
+            - **新版本自动提醒**：新增启动后 5 秒静默检查 GitHub Releases 最新版本功能（无新版本或离线时完全静默、零用户数据上报）
+            - **双场景无打扰提醒**：托盘后台运行时（含 ``--minimized`` 开机自启）通过系统托盘气泡通知提醒且不抢焦点，点击气泡直达设置页；主窗口可见时弹出更新确认，**全程绝不静默下载或替换**，必须确认后才执行 ``System32`` PowerShell + SHA-256 + TOCTOU 二次校验升级
+            - **设置页独立开关**：在「设置 → 关于与更新」中提供「启动时自动检查更新」开关（默认开启，注重纯离线可随时一键关闭）
+            - **完整继承 v1.0.1 纵深安全防护**：敏感应用零触碰键盘钩子与快捷键防线、剪贴板三重隐私隔离（含禁止云同步）、防命令/脚本/RTLO 跳板确认、DPAPI 全库/备份/统计加密与内存清零、MIT 协议与构建溯源证明
           - **校验与溯源验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；支持通过 ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys`` 验证官方 CI 构建溯源。已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
 
           ---
 
           ### English
-          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. When upgrading, exit the previous instance and keep ``Data/``, or use **Preferences → Check for Updates** for automatic SHA-256 verified upgrades.
-          - **Highlights (Defense-in-Depth Security Hardening)**:
-            - **Updater Anti-Hijacking & TOCTOU Protection**: Locks PowerShell invocation strictly to ``%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe``, rejects URL traversal/encoding bypasses, validates final redirect host, PE ``MZ`` header, and binary size bounds, and re-verifies SHA-256 immediately before self-replacement
-            - **Zero-Touch Sensitive App & Hotkey Guard**: Short-circuits ``WH_KEYBOARD_LL`` before ``ToUnicodeEx`` inside sensitive/excluded windows, expands built-in coverage (KeePass2, ProtonPass, NordPass, Keeper, LockApp), and applies the same guard to global hotkeys and Spotlight text injection
-            - **Triple Clipboard Privacy Isolation**: Adds ``CanUploadToCloudClipboard = 0`` alongside ``CanIncludeInClipboardHistory = 0`` and ``ExcludeClipboardContentFromMonitorProcessing``
-            - **Hardened ``open`` & ``.qkeys`` Inspection**: Blocks control characters, flags bare shell/LOLBin names (``cmd``, ``powershell``, ``mshta``, ``rundll32``, etc.), ``%ENV%`` expansions, trailing-dot/argument tricks, BiDi/RTLO spoofing, and extended script/archive/shortcut extensions; lists risky targets directly in the ``.qkeys`` restore confirmation dialog
-            - **DPAPI Vault & Autostart Hardening**: Volatile-zeroizes decrypted DPAPI buffers before ``LocalFree``, enforces a 16 MB read cap, writes backups atomically, syncs encryption across ``before-restore.qkeys`` and ``usage.dat``, and validates autostart paths
-            - **MIT License & Verifiable Provenance**: Bundles ``LICENSE`` inside the portable ZIP and publishes GitHub Build Provenance Attestations
+          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (SHA-256 verified) or replace ``QuickKeys.exe`` while keeping ``Data/``.
+          - **What's New ($tag)**:
+            - **Automatic New-Release Notification**: Performs a silent, anonymous check against GitHub Releases 5 seconds after startup (completely silent when up to date or offline, zero telemetry or user data sent)
+            - **Non-Intrusive Dual-Mode Alerts**: Uses a Windows system tray balloon when running minimized to tray (click to open Preferences directly) and a confirmation dialog when visible; **never downloads or replaces binaries automatically** without explicit confirmation and full ``System32`` PowerShell + SHA-256 + TOCTOU verification
+            - **Opt-Out Toggle**: Added **Auto-check updates on startup** under Preferences → About & Updates (enabled by default; disable anytime for 100% offline operation)
+            - **Includes Full v1.0.1 Defense-in-Depth Security**: Zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation (incl. cloud clipboard exclusion), hardened ``open`` & ``.qkeys`` checks, DPAPI vault encryption with memory zeroization, MIT License, and GitHub Build Provenance Attestations
           - **Verification**: Checksums included in ``SHA256SUMS.txt``; verify build provenance with ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'
