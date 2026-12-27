@@ -181,23 +181,21 @@ jobs:
           ## QuickKeys $tag (Windows x64 Portable)
 
           ### 简体中文
-          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」一键校验 SHA-256 并热升级，或退出旧版后保留 ``Data/`` 替换 ``QuickKeys.exe``。
-          - **本版更新（$tag）**：
-            - **新版本自动提醒**：新增启动后 5 秒静默检查 GitHub Releases 最新版本功能（无新版本或离线时完全静默、零用户数据上报）
-            - **双场景无打扰提醒**：托盘后台运行时（含 ``--minimized`` 开机自启）通过系统托盘气泡通知提醒且不抢焦点，点击气泡直达设置页；主窗口可见时弹出更新确认，**全程绝不静默下载或替换**，必须确认后才执行 ``System32`` PowerShell + SHA-256 + TOCTOU 二次校验升级
-            - **设置页独立开关**：在「设置 → 关于与更新」中提供「启动时自动检查更新」开关（默认开启，注重纯离线可随时一键关闭）
-            - **完整继承 v1.0.1 纵深安全防护**：敏感应用零触碰键盘钩子与快捷键防线、剪贴板三重隐私隔离（含禁止云同步）、防命令/脚本/RTLO 跳板确认、DPAPI 全库/备份/统计加密与内存清零、MIT 协议与构建溯源证明
+          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」（或等待启动后 5 秒自动提醒）一键校验 SHA-256 并热升级。
+          - **本版修复（$tag）**：
+            - **修复滚轮滚动穿透至后台应用**：改用 ``WM_MOUSEWHEEL`` / ``WM_MOUSEHWHEEL`` 精确坐标并校验 ``GetAncestor(..., GA_ROOT)`` 归属，无论窗口处于前台还是非活动/置顶状态均完整消费窗口内垂直与水平滚轮，彻底避免带动背后应用一起滚动
+            - **修复设置页新开关悬停异常跳动**：将「敏感应用自动保护」「本机加密短语库 (DPAPI)」「启动时自动检查更新」三个开关彻底从按钮 ``hover`` 动画中分离，为全部设置页开关补齐平滑切换动画并柔化焦点外框
+            - **完整保留安全基线与自动提醒**：含启动静默检查新版本与托盘气泡通知、敏感应用零触碰防护、剪贴板三重隐私隔离、防命令/更新跳板加固、DPAPI 本地加密与内存清零、MIT 协议与构建溯源证明
           - **校验与溯源验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；支持通过 ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys`` 验证官方 CI 构建溯源。已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
 
           ---
 
           ### English
-          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (SHA-256 verified) or replace ``QuickKeys.exe`` while keeping ``Data/``.
-          - **What's New ($tag)**:
-            - **Automatic New-Release Notification**: Performs a silent, anonymous check against GitHub Releases 5 seconds after startup (completely silent when up to date or offline, zero telemetry or user data sent)
-            - **Non-Intrusive Dual-Mode Alerts**: Uses a Windows system tray balloon when running minimized to tray (click to open Preferences directly) and a confirmation dialog when visible; **never downloads or replaces binaries automatically** without explicit confirmation and full ``System32`` PowerShell + SHA-256 + TOCTOU verification
-            - **Opt-Out Toggle**: Added **Auto-check updates on startup** under Preferences → About & Updates (enabled by default; disable anytime for 100% offline operation)
-            - **Includes Full v1.0.1 Defense-in-Depth Security**: Zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation (incl. cloud clipboard exclusion), hardened ``open`` & ``.qkeys`` checks, DPAPI vault encryption with memory zeroization, MIT License, and GitHub Build Provenance Attestations
+          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (or via the startup update notification) with full SHA-256 verification.
+          - **Fixes in $tag**:
+            - **Fixed Background Window Scroll-Through**: Decodes exact ``WM_MOUSEWHEEL`` / ``WM_MOUSEHWHEEL`` cursor coordinates and checks ``GetAncestor(..., GA_ROOT)`` ownership so wheel scrolling stays isolated to QuickKeys (including inactive/always-on-top states, Spotlight, toast, and flyout) without leaking to background apps
+            - **Fixed Settings Toggle Switch Hover Glitches**: Separated **Auto-guard password apps**, **Encrypt library (DPAPI)**, and **Auto-check updates on startup** from button hover animations, added smooth toggle transitions for all settings switches, and softened toggle focus rings
+            - **Includes Full Security Baseline & Update Alerts**: Startup silent update check with tray notification, zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation, hardened updater & ``open`` checks, DPAPI vault encryption, MIT License, and GitHub Build Provenance Attestations
           - **Verification**: Checksums included in ``SHA256SUMS.txt``; verify build provenance with ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'

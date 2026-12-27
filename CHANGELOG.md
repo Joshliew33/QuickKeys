@@ -2,6 +2,12 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [1.0.3] - 2026-12-27
+
+### Fixed
+- **Prevented background window scroll-through**: Decoded exact cursor coordinates from `WM_MOUSEWHEEL` / `WM_MOUSEHWHEEL` `lParam`, verified window ownership via `GetAncestor(..., GA_ROOT) == owner`, handled wheel events over QuickKeys even when inactive or pinned on top, stopped retargeting external windows, and consumed horizontal wheel events across the main window, Spotlight, toast, and flyout.
+- **Fixed settings toggle animation conflict**: Removed toggle switches `78` (Auto-guard password apps), `119` (DPAPI encryption), and `120` (Auto-check updates) from button `hover()` animation tracking so hovering no longer pulls knobs in the wrong direction; added unified `is_toggle_id()`, smooth `toggle_anim()` for all settings switches, and softer focus rings.
+
 ## [1.0.2] - 2026-12-27
 
 ### Added
