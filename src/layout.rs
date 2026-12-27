@@ -1,7 +1,7 @@
 pub const MIN: [i32; 2] = [420, 300];
 pub type Box4 = [i32; 4];
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct View {
     pub settings: bool,
     pub preview: bool,
@@ -11,10 +11,25 @@ pub struct View {
     pub fold: bool,
 }
 
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            settings: false,
+            preview: false,
+            library: false,
+            file: false,
+            empty: false,
+            fold: true,
+        }
+    }
+}
+
 pub struct Scene {
     pub nodes: Vec<(i32, Box4)>,
     pub labels: Vec<(&'static str, Box4, i32)>,
     pub cards: Vec<Box4>,
+    pub segmented: Option<Box4>,
+    pub footer_y: Option<i32>,
     pub height: i32,
     pub rail: i32,
 }
@@ -29,7 +44,7 @@ impl Scene {
     }
 
     fn field(&mut self, id: i32, x: i32, y: i32, w: i32) {
-        self.put(id, x + 11, y + 7, w - 22, 26)
+        self.put(id, x + 11, y + 6, w - 22, 24)
     }
 
     fn settings(&mut self, width: i32) {
@@ -117,7 +132,7 @@ impl Scene {
             );
             let fw = w - 108;
             self.field(24, x + 12, y + 132, fw);
-            self.put(74, x + 18 + fw, y + 132, 78, 40);
+            self.put(74, x + 18 + fw, y + 132, 78, 36);
         } else {
             let half = (w - 36) / 2;
             self.put(15, x + 12, y + 14, half, 38);
@@ -131,7 +146,7 @@ impl Scene {
             );
             let fw = w - 126;
             self.field(24, x + 12, y + 96, fw);
-            self.put(74, x + 20 + fw, y + 96, 94, 40);
+            self.put(74, x + 20 + fw, y + 96, 94, 36);
         }
         y += sec_h + 22;
 
@@ -154,163 +169,181 @@ impl Scene {
 
     fn library(&mut self, w: i32, h: i32, single: bool, empty: bool) {
         self.rail = w;
-        let y = if single { 60 } else { 102 };
+        let y = if single { 58 } else { 100 };
         if single {
             self.text(crate::lang::tr("短语库"), 18, 15, w - 120, 21);
             self.put(89, w - 106, 11, 90, 36);
         }
-        self.put(3, 46, y + 7, w - 118, 26);
-        let a = (w - 40) / 2;
-        self.put(1, 16, y + 50, a, 38);
-        self.put(2, 24 + a, y + 50, a, 38);
-        let step = (w - 28) / 4;
+        // Compact search bar fused with '+' (new snippet) and folder (file/URL) buttons
+        self.put(3, 44, y + 7, w - 150, 24);
+        self.put(1, w - 94, y + 1, 38, 36);
+        self.put(2, w - 52, y + 1, 38, 36);
+
+        // Unified segmented control pill slot
+        self.segmented = Some([14, y + 48, w - 28, 38]);
+        let inner_w = w - 34;
+        let step = inner_w / 4;
         for i in 0..4 {
-            self.put(70 + i, 16 + step * i, y + 96, step - 4, 34);
+            self.put(70 + i, 17 + step * i, y + 51, step - 2, 32);
         }
-        let end = (h - 60).max(y + 244);
+
+        let end = (h - 58).max(y + 240);
         self.put(
             if empty { 96 } else { 4 },
             14,
-            y + 138,
+            y + 96,
             w - 28,
-            end - y - 148,
+            end - y - 104,
         );
         let bstep = (w - 20) / 4;
         for (i, id) in [50, 51, 13, 14].into_iter().enumerate() {
-            self.put(id, 10 + i as i32 * bstep, end + 8, bstep - 2, 38);
+            self.put(id, 10 + i as i32 * bstep, end + 10, bstep - 2, 36);
         }
-        self.height = end + 60;
+        self.height = end + 58;
     }
 
     fn editor(&mut self, width: i32, height: i32, v: View) {
         let single = self.rail == 0;
-        let pad = if width - self.rail < 540 { 14 } else { 26 };
+        let pad = if width - self.rail < 540 { 14 } else { 24 };
         let x = self.rail + pad;
         let w = width - x - pad;
-        let small = w < 530;
-        let mut y = 16;
+        let small = w < 520;
+        let mut y = 14;
         if single {
             self.put(88, x, y, 88, 36);
             self.put(50, x + w - 70, y, 70, 36);
             self.put(51, x + w - 146, y, 72, 36);
-            y += 48;
+            y += 46;
         }
-        let (status_w, pin_w) = if w < 360 { (96, 62) } else { (114, 74) };
-        let title_w = (w - status_w - pin_w - 16).clamp(48, 128);
-        self.put(99, x, y, title_w, 36);
-        self.put(16, x + w - status_w, y, status_w, 36);
-        self.put(17, x + w - status_w - pin_w - 8, y, pin_w, 36);
-        if !small {
-            let search_w = (w - title_w - status_w - pin_w - 24).min(214);
-            if search_w >= 120 {
-                self.put(
-                    15,
-                    x + w - status_w - pin_w - 16 - search_w,
-                    y,
-                    search_w,
-                    36,
-                );
-            }
-        }
-        y += 50;
 
-        let split = if small { w / 2 } else { w - 224 };
-        self.text(crate::lang::tr("描述"), x, y, split - 10, 14);
-        self.text(crate::lang::tr("快捷键"), x + split, y, w - split, 14);
-        self.field(5, x, y + 28, split - 12);
-        self.put(6, x + split, y + 28, w - split, 40);
-        y += 82;
+        // Clean minimalist top header
+        let (status_w, pin_w) = if w < 360 { (96, 62) } else { (114, 76) };
+        let title_w = (w - status_w - pin_w - 16).clamp(48, 180);
+        self.put(99, x, y, title_w, 34);
+        self.put(16, x + w - status_w, y, status_w, 34);
+        self.put(17, x + w - status_w - pin_w - 8, y, pin_w, 34);
+        y += 44;
 
-        let cols = if w >= 520 {
+        // Precompute Card 2 + sticky footer heights so the editor canvas expands smoothly
+        let ix = x + 14;
+        let iw = w - 28;
+        let opt_ids: &[i32] = if v.fold {
+            &[30, 35, 38, 34]
+        } else {
+            &[30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
+        };
+        let cols = if v.fold {
+            if iw >= 460 { 4 } else { 2 }
+        } else if iw >= 500 {
             5
-        } else if w >= 360 {
-            3
         } else {
             2
         };
-        let opt_rows = if v.fold { 0 } else { (10 + cols - 1) / cols };
-        let option_h = opt_rows * 34;
-        let foot = if small { 120 } else { 76 };
-        let toolbar = if small && !v.file { 80 } else { 42 };
-        let trigger_h = if small { 150 } else { 78 };
-        let edit_h = (height - y - toolbar - trigger_h - 54 - option_h - foot).max(108);
-        self.put(7, x + 14, y + 12, w - 28, edit_h - 20);
-        y += edit_h;
+        let opt_rows = (opt_ids.len() as i32 + cols - 1) / cols;
+        let opt_h = opt_rows * 34;
+        let trig_h = if small { 138 } else { 70 };
+        let card2_h = 12 + trig_h + 42 + opt_h + 12;
+        let toolbar_h = if small && !v.file { 74 } else { 36 };
+        let foot_h = if small { 114 } else { 66 };
 
+        // Card 1: Description + Hotkey + Body Editor + Split Toolbar
+        let card1_y = y;
+        let split = if small { iw / 2 } else { iw - 208 };
+        self.text(crate::lang::tr("描述"), ix, y + 10, split - 10, 13);
+        self.text(crate::lang::tr("快捷键"), ix + split, y + 10, iw - split, 13);
+        self.field(5, ix, y + 32, split - 12);
+        self.put(6, ix + split, y + 32, iw - split, 36);
+        let body_top = y + 80;
+        let edit_h = (height - body_top - toolbar_h - 24 - card2_h - 14 - foot_h).max(114);
+        self.put(7, ix + 10, body_top + 8, iw - 20, edit_h - 16);
+        let tool_y = body_top + edit_h + 6;
         if v.file {
-            self.put(10, x + 10, y, w - 20, 36);
+            self.put(10, ix, tool_y, iw, 34);
+        } else if !small {
+            // Split toolbar: 4 variable pills on left, 3 actions on right with clean breathing gap
+            let left_total = (iw * 54) / 100;
+            let right_total = (iw * 41) / 100;
+            let lstep = left_total / 4;
+            for (i, id) in [8, 9, 46, 47].into_iter().enumerate() {
+                self.put(id, ix + i as i32 * lstep, tool_y, lstep - 4, 34);
+            }
+            let rstart = ix + iw - right_total;
+            let rstep = right_total / 3;
+            for (i, id) in [45, 40, 41].into_iter().enumerate() {
+                self.put(id, rstart + i as i32 * rstep, tool_y, rstep - 4, 34);
+            }
         } else {
-            let tools = [8, 9, 46, 47, 45, 40, 41];
-            for (i, id) in tools.into_iter().enumerate() {
-                let i = i as i32;
-                let (n, index, row) = if !small {
-                    (7, i, 0)
-                } else if i < 4 {
-                    (4, i, 0)
-                } else {
-                    (3, i - 4, 1)
-                };
-                let step = (w - 16) / n;
-                self.put(id, x + 8 + step * index, y + row * 39, step - 3, 35);
+            let lstep = iw / 4;
+            for (i, id) in [8, 9, 46, 47].into_iter().enumerate() {
+                self.put(id, ix + i as i32 * lstep, tool_y, lstep - 3, 33);
+            }
+            let rstep = iw / 3;
+            for (i, id) in [45, 40, 41].into_iter().enumerate() {
+                self.put(id, ix + i as i32 * rstep, tool_y + 38, rstep - 3, 33);
             }
         }
-        y += toolbar + 12;
+        let card1_h = (tool_y - card1_y) + toolbar_h + 12;
+        self.cards.push([x, card1_y, w, card1_h]);
+        y = card1_y + card1_h + 12;
 
+        // Card 2: Trigger Rules & High-Frequency / Expandable Options
+        let card2_y = y;
+        let mut cy = card2_y + 12;
         if small {
-            let split = w * 2 / 5;
-            self.text(crate::lang::tr("触发串"), x, y, split - 8, 14);
-            self.text(crate::lang::tr("分组（可选）"), x + split, y, w - split, 14);
-            self.field(21, x, y + 25, split - 12);
-            self.field(23, x + split, y + 25, w - split);
-            y += 72;
-            self.text(crate::lang::tr("窗口 / exe:进程 · !排除"), x, y, w, 14);
-            self.field(22, x, y + 25, w);
-            y += 74;
+            let sp = iw * 2 / 5;
+            self.text(crate::lang::tr("触发串"), ix, cy, sp - 8, 13);
+            self.text(crate::lang::tr("分组（可选）"), ix + sp, cy, iw - sp, 13);
+            self.field(21, ix, cy + 22, sp - 10);
+            self.field(23, ix + sp, cy + 22, iw - sp);
+            cy += 68;
+            self.text(crate::lang::tr("窗口 / exe:进程 · !排除"), ix, cy, iw, 13);
+            self.field(22, ix, cy + 22, iw);
+            cy += 70;
         } else {
-            let c1 = (w * 24) / 100;
-            let c3 = (w * 24) / 100;
-            let c2 = w - c1 - c3;
-            self.text(crate::lang::tr("触发串"), x, y, c1 - 10, 14);
+            let c1 = (iw * 24) / 100;
+            let c3 = (iw * 24) / 100;
+            let c2 = iw - c1 - c3;
+            self.text(crate::lang::tr("触发串"), ix, cy, c1 - 10, 13);
             self.text(
                 crate::lang::tr("窗口 / exe:进程 · !排除"),
-                x + c1,
-                y,
+                ix + c1,
+                cy,
                 c2 - 10,
-                14,
+                13,
             );
-            self.text(crate::lang::tr("分组（可选）"), x + c1 + c2, y, c3, 14);
-            self.field(21, x, y + 25, c1 - 10);
-            self.field(22, x + c1, y + 25, c2 - 10);
-            self.field(23, x + c1 + c2, y + 25, c3);
-            y += 76;
+            self.text(crate::lang::tr("分组（可选）"), ix + c1 + c2, cy, c3, 13);
+            self.field(21, ix, cy + 22, c1 - 10);
+            self.field(22, ix + c1, cy + 22, c2 - 10);
+            self.field(23, ix + c1 + c2, cy + 22, c3);
+            cy += 70;
         }
 
-        self.put(44, x, y, 120, 34);
-        self.put(20, x + w - 112, y, 112, 34);
-        y += 40;
-        if !v.fold {
-            let step = w / cols;
-            for i in 0..10 {
-                self.put(
-                    30 + i,
-                    x + (i % cols) * step,
-                    y + i / cols * 34,
-                    step - 2,
-                    32,
-                );
-            }
-        }
-        y += option_h + 10;
+        let fold_w = if iw < 260 { 108 } else { 120 };
+        let enable_w = if iw < 260 { 102 } else { 110 };
+        self.put(44, ix, cy, fold_w, 34);
+        self.put(20, ix + iw - enable_w, cy, enable_w, 34);
+        cy += 42;
 
-        let available = if small { w } else { w - 318 };
-        self.put(97, x, y + 5, available, 22);
-        self.put(98, x, y + 28, available, 42);
-        let top = y + if small { 72 } else { 12 };
-        let step = if small { w / 3 } else { 103 };
+        let step = iw / cols;
+        for (i, &id) in opt_ids.iter().enumerate() {
+            let i = i as i32;
+            self.put(id, ix + (i % cols) * step, cy + i / cols * 34, step - 2, 32);
+        }
+        self.cards.push([x, card2_y, w, card2_h]);
+        y = card2_y + card2_h + 12;
+
+        // Sticky Action Footer Bar
+        let foot_y = y.max(height - foot_h);
+        self.footer_y = Some(foot_y);
+        let available = if small { w } else { w - 314 };
+        self.put(97, x, foot_y + 10, available, 20);
+        self.put(98, x, foot_y + 32, available, 26);
+        let top = foot_y + if small { 66 } else { 14 };
+        let bstep = if small { w / 3 } else { 102 };
         for (i, id) in [11, 42, 12].into_iter().enumerate() {
-            self.put(id, x + w - (3 - i as i32) * step, top, step - 4, 40);
+            self.put(id, x + w - (3 - i as i32) * bstep, top, bstep - 4, 38);
         }
-        self.height = self.height.max(y + foot);
+        self.height = self.height.max(foot_y + foot_h);
     }
 }
 
@@ -319,6 +352,8 @@ pub fn scene(width: i32, height: i32, v: View) -> Scene {
         nodes: vec![],
         labels: vec![],
         cards: vec![],
+        segmented: None,
+        footer_y: None,
         height: 0,
         rail: 0,
     };

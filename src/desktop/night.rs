@@ -10,8 +10,10 @@ use windows_sys::Win32::{
 pub struct Colors {
     pub base: u32,
     pub rail: u32,
+    pub card: u32,
     pub well: u32,
     pub line: u32,
+    pub glow: u32,
     pub text: u32,
     pub muted: u32,
     pub accent: u32,
@@ -21,56 +23,64 @@ pub struct Colors {
 }
 
 const THEMES: [Colors; 4] = [
-    // 0: Dusk (deep violet night)
+    // 0: Dusk (Linear/Raycast deep violet glass)
     Colors {
-        base: 0x0d0e1a,
-        rail: 0x121323,
-        well: 0x1a1c30,
-        line: 0x2f334f,
-        text: 0xf3f2ff,
-        muted: 0x9ea3bf,
-        accent: 0xb89aff,
-        primary: 0x7c4dff,
-        surface: 0x22253d,
+        base: 0x0b0c16,
+        rail: 0x10111f,
+        card: 0x151728,
+        well: 0x1c1f35,
+        line: 0x2b2f4b,
+        glow: 0x454a73,
+        text: 0xf4f3ff,
+        muted: 0x9aa0bd,
+        accent: 0xb99aff,
+        primary: 0x7b4dff,
+        surface: 0x22263f,
         light: false,
     },
-    // 1: Tide (deep ocean teal)
+    // 1: Tide (deep ocean aurora glass)
     Colors {
-        base: 0x091418,
-        rail: 0x0d1b20,
-        well: 0x13262d,
-        line: 0x23414c,
+        base: 0x081216,
+        rail: 0x0c191f,
+        card: 0x11222a,
+        well: 0x172d37,
+        line: 0x23424f,
+        glow: 0x356475,
         text: 0xecfbff,
-        muted: 0x8fb5c0,
+        muted: 0x8cb3bf,
         accent: 0x57e3c7,
         primary: 0x0b8a7d,
-        surface: 0x19313a,
+        surface: 0x1b3540,
         light: false,
     },
-    // 2: Rose (twilight plum rose)
+    // 2: Rose (twilight plum rose glass)
     Colors {
-        base: 0x170d14,
-        rail: 0x1e111b,
-        well: 0x2a1826,
-        line: 0x492c43,
+        base: 0x140b12,
+        rail: 0x1b0f18,
+        card: 0x231420,
+        well: 0x2d1a29,
+        line: 0x482b42,
+        glow: 0x6b4162,
         text: 0xfff2f7,
         muted: 0xc29cb1,
         accent: 0xff9bbb,
         primary: 0xc83e74,
-        surface: 0x341f30,
+        surface: 0x372133,
         light: false,
     },
-    // 3: Daylight (crisp light theme)
+    // 3: Daylight (crisp frosted porcelain light)
     Colors {
-        base: 0xf6f7fb,
-        rail: 0xedf0f7,
-        well: 0xffffff,
-        line: 0xd5dce8,
-        text: 0x181c2c,
-        muted: 0x5c647d,
-        accent: 0x5c4ce6,
-        primary: 0x5c4ce6,
-        surface: 0xe3e7f2,
+        base: 0xf3f5fa,
+        rail: 0xeaeef6,
+        card: 0xffffff,
+        well: 0xf6f8fc,
+        line: 0xd8dfec,
+        glow: 0xffffff,
+        text: 0x161a2b,
+        muted: 0x5d6680,
+        accent: 0x5a4ae6,
+        primary: 0x5a4ae6,
+        surface: 0xe6eaf4,
         light: true,
     },
 ];
@@ -870,6 +880,60 @@ impl Canvas {
         }
     }
 
+    // High-DPI Retina-sharp vector glyphs drawn via SDF anti-aliasing directly at current DPI.
+    fn vector_plus(&self, cx: i32, cy: i32, size: i32, color: u32, bg: u32) {
+        let thick = px(2).max(2);
+        let half = size / 2;
+        self.aa_rect(
+            [cx - half, cy - thick / 2, size, thick],
+            bg,
+            color,
+            color,
+            thick as f32 * 0.5,
+        );
+        self.aa_rect(
+            [cx - thick / 2, cy - half, thick, size],
+            bg,
+            color,
+            color,
+            thick as f32 * 0.5,
+        );
+    }
+
+    fn vector_folder(&self, cx: i32, cy: i32, size: i32, color: u32, bg: u32) {
+        let w = size;
+        let h = (size * 78) / 100;
+        let x = cx - w / 2;
+        let y = cy - h / 2 + px(1);
+        // Folder tab
+        self.aa_rect(
+            [x, y - px(3), w * 46 / 100, px(5)],
+            bg,
+            color,
+            color,
+            px(2) as f32,
+        );
+        // Folder body (outlined crisp look)
+        self.aa_rect([x, y, w, h], bg, bg, color, px(3) as f32);
+        let inset = px(2).max(1);
+        self.aa_rect(
+            [x + inset, y + inset, w - inset * 2, h - inset * 2],
+            color,
+            bg,
+            bg,
+            px(2) as f32,
+        );
+    }
+
+    fn aa_card(&self, [x, y, w, h]: [i32; 4], bg: u32, fill: u32, border: u32, top_glow: u32, r: f32) {
+        self.aa_rect([x, y, w, h], bg, fill, border, r);
+        let ri = r.ceil() as i32 + 1;
+        if w > ri * 2 + 4 && h > 4 {
+            // Subtle Linear-style 1px top inner highlight sheen
+            self.solid([x + ri, y + 1, w - ri * 2, 1], top_glow);
+        }
+    }
+
     fn draw_keycap(&self, label: &str, right_x: i32, center_y: i32, bg: u32, accent_tint: bool) -> i32 {
         let c = colors();
         let char_w = px(8);
@@ -877,23 +941,45 @@ impl Canvas {
             .chars()
             .map(|ch| if ch.is_ascii() { char_w } else { px(13) })
             .sum::<i32>();
-        let chip_w = (text_w + px(14)).min(px(132)).max(px(26));
-        let chip_h = px(22);
+        let chip_w = (text_w + px(16)).min(px(136)).max(px(28));
+        let chip_h = px(23);
         let left = right_x - chip_w;
         let top = center_y - chip_h / 2;
         let fill = if accent_tint {
-            blend(bg, c.accent, if c.light { 0.14 } else { 0.18 })
+            blend(bg, c.accent, if c.light { 0.13 } else { 0.19 })
+        } else if c.light {
+            0xf7f8fc
         } else {
-            blend(bg, c.text, if c.light { 0.06 } else { 0.08 })
+            blend(c.surface, c.well, 0.45)
         };
         let border = if accent_tint {
-            blend(bg, c.accent, 0.45)
+            blend(bg, c.accent, 0.5)
         } else {
-            blend(bg, c.line, 0.85)
+            blend(c.line, c.glow, 0.35)
         };
         let ink = if accent_tint { c.accent } else { c.muted };
-        self.aa_rect([left, top, chip_w, chip_h], bg, fill, border, px(6) as f32);
-        self.text_mono(label, [left + px(4), top, chip_w - px(8), chip_h], ink, 12, true);
+        // 3D physical keycap: subtle bottom shadow + top specular highlight
+        if !c.light {
+            self.aa_rect(
+                [left, top + 1, chip_w, chip_h],
+                bg,
+                0x070811,
+                0x070811,
+                px(6) as f32,
+            );
+        }
+        self.aa_rect([left, top, chip_w, chip_h - 1], bg, fill, border, px(6) as f32);
+        let hi = if accent_tint {
+            blend(fill, c.accent, 0.35)
+        } else if c.light {
+            0xffffff
+        } else {
+            blend(fill, 0xffffff, 0.14)
+        };
+        if chip_w > px(14) {
+            self.solid([left + px(5), top + 1, chip_w - px(10), 1], hi);
+        }
+        self.text_mono(label, [left + px(4), top, chip_w - px(8), chip_h - 1], ink, 11, true);
         left - px(6)
     }
 
@@ -1038,10 +1124,43 @@ impl Canvas {
                     true,
                 );
             }
+            // Subtle divider above sidebar bottom actions
+            self.solid(
+                [px(14), r.bottom - px(52), px(s.rail) - px(28), 1],
+                c.line,
+            );
         }
 
+        // Unified segmented control pill track in sidebar
+        if let Some(seg) = s.segmented {
+            let seg_bg = if c.light {
+                blend(c.rail, c.line, 0.45)
+            } else {
+                blend(c.base, c.rail, 0.35)
+            };
+            self.aa_rect(area(seg), c.rail, seg_bg, c.line, px(10) as f32);
+        }
+
+        // Sticky Action Footer backdrop on editor
+        if let Some(fy) = s.footer_y {
+            let fx = px(s.rail);
+            let top = px(fy) - off;
+            let foot_bg = if c.light {
+                blend(c.base, c.card, 0.55)
+            } else {
+                blend(c.base, c.rail, 0.65)
+            };
+            self.solid([fx, top, r.right - fx, (r.bottom - top).max(px(120))], foot_bg);
+            self.solid([fx, top, r.right - fx, 1], c.line);
+        }
+
+        let card_glow = if c.light {
+            0xffffff
+        } else {
+            blend(c.card, c.glow, 0.45)
+        };
         for card in s.cards {
-            self.aa_rect(area(card), c.base, c.well, c.line, px(12) as f32);
+            self.aa_card(area(card), c.base, c.card, c.line, card_glow, px(13) as f32);
         }
         for (label, b, size) in s.labels {
             self.text(
@@ -1063,48 +1182,31 @@ impl Canvas {
         for (id, [x, y, w, height]) in s.nodes {
             let is_focused = focus == unsafe { GetDlgItem(h, id) };
             let edge = if is_focused { c.accent } else { c.line };
-            let host_bg = if id == 3 {
-                c.rail
-            } else if id == 24 {
-                c.well
-            } else {
-                c.base
-            };
+            let host_bg = if id == 3 { c.rail } else { c.card };
             match id {
                 3 => {
-                    let box_rect = area([14, y - 7, w + 88, 40]);
+                    let box_rect = area([14, y - 6, w + 38, 36]);
                     self.aa_rect(box_rect, host_bg, c.well, edge, px(10) as f32);
-                    self.glyph(7, px(22), px(y + 13) - off - 9, c.muted, c.well);
-                    self.text_mono("Ctrl+F", area([x + w, y, 52, 26]), c.muted, 11, true);
+                    self.glyph(7, px(22), px(y + 12) - off - 9, c.muted, c.well);
                 }
                 5 | 21 | 22 | 23 | 24 => {
                     self.aa_rect(
-                        area([x - 11, y - 7, w + 22, 40]),
+                        area([x - 11, y - 6, w + 22, 36]),
                         host_bg,
+                        c.well,
+                        edge,
+                        px(9) as f32,
+                    );
+                }
+                7 => {
+                    self.aa_rect(
+                        area([x - 10, y - 8, w + 20, height + 16]),
+                        c.card,
                         c.well,
                         edge,
                         px(10) as f32,
                     );
                 }
-                7 => {
-                    let extra = if w + 28 < 530 && !VIEW.get().file {
-                        80
-                    } else {
-                        42
-                    };
-                    self.aa_rect(
-                        area([x - 14, y - 12, w + 28, height + 20 + extra]),
-                        c.base,
-                        c.well,
-                        edge,
-                        px(12) as f32,
-                    );
-                    self.solid(area([x, y + height + 5, w, 1]), c.line);
-                }
-                97 => self.solid(
-                    area([x, y - 7, (r.right * 100 / zoom()) - 2 * x + s.rail, 1]),
-                    c.line,
-                ),
                 _ => {}
             }
         }
@@ -1348,13 +1450,36 @@ impl Canvas {
             return;
         }
 
-        let bg = if matches!(
+        let seg_bg = if c.light {
+            blend(c.rail, c.line, 0.45)
+        } else {
+            blend(c.base, c.rail, 0.35)
+        };
+        let foot_bg = if c.light {
+            blend(c.base, c.card, 0.55)
+        } else {
+            blend(c.base, c.rail, 0.65)
+        };
+        let bg = if matches!(id, 70..=73) {
+            seg_bg
+        } else if matches!(id, 11 | 42 | 12) {
+            foot_bg
+        } else if matches!(
             id,
-            8..=10 | 40 | 41 | 45..=49 | 52..=58 | 66..=69 | 74 | 84..=87
+            6 | 8..=10
+                | 20
+                | 30..=39
+                | 40
+                | 41
+                | 44..=49
+                | 52..=58
+                | 66..=69
+                | 74
+                | 84..=87
         ) || (id == 15 && VIEW.get().settings)
         {
-            c.well
-        } else if matches!(id, 1 | 2 | 13 | 14 | 50 | 51 | 70..=73)
+            c.card
+        } else if matches!(id, 1 | 2 | 13 | 14 | 50 | 51)
             && (!narrow(unsafe { GetParent(h) }) || VIEW.get().library)
         {
             c.rail
@@ -1425,9 +1550,9 @@ impl Canvas {
         let (fill, ink) = match id {
             1 | 12 | 83 | 90 | 74 => (c.primary, 0xffffff),
             49 if updater::cached_release().is_some() => (c.primary, 0xffffff),
-            48 | 49 => (blend(c.well, c.accent, 0.12), c.accent),
+            48 | 49 => (blend(c.card, c.accent, 0.12), c.accent),
             91..=93 if id as usize == 91 + crate::lang::index() => (c.primary, 0xffffff),
-            57 => (blend(c.well, c.accent, 0.1), c.accent),
+            57 => (blend(c.card, c.accent, 0.1), c.accent),
             16 if s.starts_with(crate::lang::tr("已启用")) => {
                 if c.light {
                     (0xdcf7ec, 0x0b7d57)
@@ -1442,17 +1567,38 @@ impl Canvas {
                     (0x442f28, 0xffbf81)
                 }
             }
-            17 if active => (blend(c.base, 0xffc857, 0.18), if c.light { 0xb57600 } else { 0xffd166 }),
+            17 if active => (
+                blend(c.base, 0xffc857, 0.18),
+                if c.light { 0xb57600 } else { 0xffd166 },
+            ),
             17 => (c.surface, c.muted),
-            6 | 69 if capturing => (blend(bg, c.accent, 0.24), c.accent),
-            15 if capturing => (blend(bg, c.accent, 0.24), c.accent),
-            6 | 69 => (blend(bg, c.accent, 0.12), if c.light { c.accent } else { blend(c.accent, c.text, 0.35) }),
+            6 | 69 | 15 if capturing => (blend(bg, c.accent, 0.24), c.accent),
+            6 | 69 => (
+                blend(c.well, c.accent, 0.11),
+                if c.light {
+                    c.accent
+                } else {
+                    blend(c.accent, c.text, 0.35)
+                },
+            ),
             84 | 86 => (c.surface, c.text),
-            85 => (blend(c.well, c.accent, 0.15), c.accent),
-            11 => (c.base, if c.light { 0xd13654 } else { 0xff99ae }),
-            70..=73 if active => (blend(c.rail, c.accent, 0.18), if c.light { c.accent } else { blend(c.accent, c.text, 0.35) }),
-            13 | 14 | 42 | 44 | 50 | 51 | 70..=73 => (bg, c.muted),
-            8..=10 | 40 | 41 | 45..=47 => (blend(c.well, c.text, if c.light { 0.04 } else { 0.05 }), if c.light { c.text } else { 0xcfd3ec }),
+            85 => (blend(c.card, c.accent, 0.15), c.accent),
+            11 => (foot_bg, if c.light { 0xd13654 } else { 0xff99ae }),
+            42 => (blend(foot_bg, c.surface, 0.6), c.muted),
+            70..=73 if active => (
+                if c.light { c.card } else { c.surface },
+                if c.light { c.accent } else { c.text },
+            ),
+            70..=73 => (seg_bg, c.muted),
+            13 | 14 | 44 | 50 | 51 => (bg, c.muted),
+            8 | 9 | 46 | 47 => (
+                blend(c.card, c.accent, if c.light { 0.08 } else { 0.1 }),
+                if c.light { c.accent } else { blend(c.accent, c.text, 0.45) },
+            ),
+            10 | 40 | 41 | 45 => (
+                blend(c.well, c.surface, 0.5),
+                if c.light { c.text } else { 0xd4d8f2 },
+            ),
             _ => (c.surface, c.text),
         };
         let fill = if selected {
@@ -1475,7 +1621,8 @@ impl Canvas {
 
         let border = if capturing || focus {
             c.accent
-        } else if matches!(id, 6 | 15 | 69 | 2 | 17 | 40 | 41 | 45..=47 | 8 | 9) {
+        } else if (tab && active) || matches!(id, 6 | 15 | 69 | 2 | 17 | 40 | 41 | 42 | 45..=47 | 8 | 9)
+        {
             blend(fill, c.line, 0.65)
         } else {
             fill
@@ -1493,13 +1640,15 @@ impl Canvas {
             for py in 0..height {
                 let dy = (py as f32 + 0.5 - half_h).abs() - by;
                 let dy_pos = dy.max(0.0);
+                let ty = py as f32 / height.max(1) as f32;
                 let row_off = py as usize * stride;
                 for px_i in 0..w {
-                    let face = blend(
-                        fill,
-                        c.accent,
-                        0.28 * ((px_i - w / 4).max(0) as f32 / (w as f32 * 0.75).max(1.0)),
-                    );
+                    let tx = px_i as f32 / w.max(1) as f32;
+                    let diag = (tx * 0.72 + (1.0 - ty) * 0.28).clamp(0.0, 1.0);
+                    let mut face = blend(fill, c.accent, 0.34 * diag);
+                    if py == 1 {
+                        face = blend(face, 0xffffff, 0.22);
+                    }
                     let dx = (px_i as f32 + 0.5 - half_w).abs() - bx;
                     let dx_pos = dx.max(0.0);
                     let dist = (dx_pos * dx_pos + dy_pos * dy_pos).sqrt() + dx.max(dy).min(0.0) - r;
@@ -1511,7 +1660,22 @@ impl Canvas {
             }
             self.image(0, 0, w, height, &pixels);
         } else {
-            self.aa_rect([0, 0, w, height], bg, fill, border, px(9) as f32);
+            let radius = if tab { px(7) as f32 } else { px(9) as f32 };
+            self.aa_rect([0, 0, w, height], bg, fill, border, radius);
+            if tab && active && w > px(16) {
+                let sheen = if c.light { 0xffffff } else { blend(fill, c.glow, 0.55) };
+                self.solid([px(6), 1, w - px(12), 1], sheen);
+            }
+        }
+
+        // Crisp high-DPI vector icons for compact fused '+' and folder action buttons
+        if id == 1 && w < px(60) {
+            self.vector_plus(w / 2, height / 2, px(14), 0xffffff, fill);
+            return;
+        }
+        if id == 2 && w < px(60) {
+            self.vector_folder(w / 2, height / 2, px(15), ink, fill);
+            return;
         }
 
         let icon = match id {
@@ -1604,9 +1768,15 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
             WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let dc = w as HDC;
                 let id = GetDlgCtrlID(l as HWND);
+                let foot_bg = if c.light {
+                    blend(c.base, c.card, 0.55)
+                } else {
+                    blend(c.base, c.rail, 0.65)
+                };
                 let bg = match m {
                     WM_CTLCOLOREDIT => c.well,
-                    WM_CTLCOLORSTATIC if matches!(id, 25 | 95) => c.well,
+                    WM_CTLCOLORSTATIC if matches!(id, 25 | 95) => c.card,
+                    WM_CTLCOLORSTATIC if matches!(id, 97 | 98) => foot_bg,
                     WM_CTLCOLORLISTBOX if !popup => c.rail,
                     WM_CTLCOLORSTATIC if id == 96 => c.rail,
                     _ => c.base,

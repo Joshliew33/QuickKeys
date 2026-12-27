@@ -424,7 +424,7 @@ impl Panel {
                 0,
                 wide(crate::lang::tr("如 工作 / 代码")).as_ptr() as isize,
             );
-            button(44, "收起选项  −", 490, 471, 102);
+            button(44, "更多选项 ▾", 490, 471, 102);
             button(45, "发送", 614, 342, 122);
             for (i, t) in [
                 "立即触发",
@@ -460,6 +460,9 @@ impl Panel {
                 WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
             );
             SendMessageW(body, 0xc5, 1_000_000, 0);
+            let mgn = ((night::px(6) as usize) << 16) | (night::px(6) as usize);
+            SendMessageW(body, 0x00d3, 3, mgn as isize);
+            SendMessageW(preview, 0x00d3, 3, mgn as isize);
             button(8, "日期", 360, 342, 86);
             button(9, "时间", 456, 342, 86);
             button(46, "光标", 552, 342, 86);
@@ -964,7 +967,7 @@ impl Panel {
                 91..=93 => {
                     use crate::lang::{index, select, tr};
                     let file = self.open();
-                    let folded = query(self.ctrl(44)) == tr("展开选项  ＋");
+                    let expanded = query(self.ctrl(44)) == tr("收起选项 ▴");
                     let old = index();
                     select(id - 91);
                     if let Err(e) = self.save_ui() {
@@ -974,8 +977,8 @@ impl Panel {
                     for &(h, label) in &self.labels {
                         set(h, tr(label));
                     }
-                    if folded {
-                        set(self.ctrl(44), tr("展开选项  ＋"));
+                    if expanded {
+                        set(self.ctrl(44), tr("收起选项 ▴"));
                     }
                     set(
                         self.kind,
@@ -1426,14 +1429,14 @@ impl Panel {
                     crate::lang::tr("勾选「恢复剪贴板」可在粘贴后还原原剪贴板内容。"),
                 ),
                 44 => {
-                    let hide = IsWindowVisible(self.ctrl(30)) != 0;
-                    night::update(self.win, |v| v.fold = hide, false);
+                    let expand = IsWindowVisible(self.ctrl(31)) == 0;
+                    night::update(self.win, |v| v.fold = !expand, false);
                     set(
                         self.ctrl(44),
-                        if hide {
-                            crate::lang::tr("展开选项  ＋")
+                        if expand {
+                            crate::lang::tr("收起选项 ▴")
                         } else {
-                            crate::lang::tr("收起选项  −")
+                            crate::lang::tr("更多选项 ▾")
                         },
                     );
                 }
