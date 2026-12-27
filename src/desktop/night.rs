@@ -537,6 +537,91 @@ impl Canvas {
         self.image(x, y, width, height, &pixels);
     }
 
+    // True alpha-blended rounded rectangle over arbitrary background pixels (e.g. gradient sky artwork).
+    pub(crate) fn aa_rect_over(
+        &self,
+        [x, y, width, height]: [i32; 4],
+        fill: u32,
+        border: u32,
+        radius: f32,
+    ) {
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            let mem = CreateCompatibleDC(self.0);
+            if mem.is_null() {
+                return;
+            }
+            let mut bits: *mut core::ffi::c_void = null_mut();
+            let bmp = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if bmp.is_null() || bits.is_null() {
+                DeleteDC(mem);
+                return;
+            }
+            let old = SelectObject(mem, bmp);
+            BitBlt(mem, 0, 0, width, height, self.0, x, y, SRCCOPY);
+            let pixels = std::slice::from_raw_parts_mut(
+                bits.cast::<u8>(),
+                (width as usize) * (height as usize) * 4,
+            );
+            let r = radius
+                .min(width as f32 * 0.5)
+                .min(height as f32 * 0.5)
+                .max(0.0);
+            let has_border = border != fill;
+            let half_w = width as f32 * 0.5;
+            let half_h = height as f32 * 0.5;
+            let bx = (half_w - r).max(0.0);
+            let by = (half_h - r).max(0.0);
+            for py in 0..height {
+                let dy = (py as f32 + 0.5 - half_h).abs() - by;
+                let dy_pos = dy.max(0.0);
+                let row_off = py as usize * width as usize * 4;
+                for px_i in 0..width {
+                    let dx = (px_i as f32 + 0.5 - half_w).abs() - bx;
+                    let dx_pos = dx.max(0.0);
+                    let dist = (dx_pos * dx_pos + dy_pos * dy_pos).sqrt()
+                        + dx.max(dy).min(0.0)
+                        - r;
+                    let cov = (0.5 - dist).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        let start = row_off + px_i as usize * 4;
+                        let bg = (pixels[start] as u32)
+                            | ((pixels[start + 1] as u32) << 8)
+                            | ((pixels[start + 2] as u32) << 16);
+                        let fg = if has_border {
+                            let inner = (-0.5 - dist).clamp(0.0, 1.0);
+                            blend(border, fill, inner)
+                        } else {
+                            fill
+                        };
+                        let out = blend(bg, fg, cov);
+                        let b = out.to_le_bytes();
+                        pixels[start] = b[0];
+                        pixels[start + 1] = b[1];
+                        pixels[start + 2] = b[2];
+                    }
+                }
+            }
+            BitBlt(self.0, x, y, width, height, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+        }
+    }
+
     pub(crate) fn text(&self, s: &str, [x, y, w, h]: [i32; 4], color: u32, size: i32, center: bool) {
         self.text_with_font(s, [x, y, w, h], color, font(size), center);
     }
@@ -764,16 +849,10 @@ impl Canvas {
                 let theme_idx = PALETTE.get();
                 self.sky(theme_idx, banner, false);
                 let on = RUNNING.get();
-                let badge_bg = if c.light {
-                    blend(c.well, c.accent, 0.12)
-                } else {
-                    blend(c.base, c.accent, 0.22)
-                };
                 // Night .bgr banners already include artwork logo & title; only render brand text on Daylight.
                 if theme_idx == 3 {
-                    self.aa_rect(
+                    self.aa_rect_over(
                         [banner[0] + px(16), banner[1] + px(24), px(36), px(36)],
-                        badge_bg,
                         c.primary,
                         blend(c.primary, c.accent, 0.6),
                         px(10) as f32,
@@ -792,9 +871,10 @@ impl Canvas {
                         18,
                         false,
                     );
+                    let ver_label = format!("v{} PORTABLE", updater::VERSION);
                     self.text_mono(
-                        "v1.0 PORTABLE",
-                        [banner[0] + px(62), banner[1] + px(46), px(140), px(18)],
+                        &ver_label,
+                        [banner[0] + px(62), banner[1] + px(46), px(150), px(18)],
                         c.muted,
                         11,
                         false,
@@ -809,9 +889,8 @@ impl Canvas {
                 let pill_w = px(74);
                 let pill_x = banner[0] + banner[2] - pill_w - px(14);
                 let pill_y = banner[1] + px(14);
-                self.aa_rect(
+                self.aa_rect_over(
                     [pill_x, pill_y, pill_w, px(24)],
-                    badge_bg,
                     pill_bg,
                     blend(pill_bg, dot_color, 0.55),
                     px(12) as f32,
@@ -1185,7 +1264,7 @@ impl Canvas {
 
         let bg = if matches!(
             id,
-            8..=10 | 40 | 41 | 45..=47 | 52..=58 | 66..=69 | 74 | 84..=87
+            8..=10 | 40 | 41 | 45..=49 | 52..=58 | 66..=69 | 74 | 84..=87
         ) || (id == 15 && VIEW.get().settings)
         {
             c.well
@@ -1259,6 +1338,8 @@ impl Canvas {
 
         let (fill, ink) = match id {
             1 | 12 | 83 | 90 | 74 => (c.primary, 0xffffff),
+            49 if updater::cached_release().is_some() => (c.primary, 0xffffff),
+            48 | 49 => (blend(c.well, c.accent, 0.12), c.accent),
             91..=93 if id as usize == 91 + crate::lang::index() => (c.primary, 0xffffff),
             57 => (blend(c.well, c.accent, 0.1), c.accent),
             16 if s.starts_with(crate::lang::tr("已启用")) => {
@@ -1445,7 +1526,7 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 let id = GetDlgCtrlID(l as HWND);
                 let bg = match m {
                     WM_CTLCOLOREDIT => c.well,
-                    WM_CTLCOLORSTATIC if id == 95 => c.well,
+                    WM_CTLCOLORSTATIC if matches!(id, 25 | 95) => c.well,
                     WM_CTLCOLORLISTBOX if !popup => c.rail,
                     WM_CTLCOLORSTATIC if id == 96 => c.rail,
                     _ => c.base,
@@ -1453,7 +1534,7 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 SetBkColor(dc, rgb(bg));
                 SetTextColor(
                     dc,
-                    rgb(if m == WM_CTLCOLORSTATIC && !matches!(id, 99 | 95) {
+                    rgb(if m == WM_CTLCOLORSTATIC && !matches!(id, 25 | 99 | 95) {
                         c.muted
                     } else {
                         c.text
@@ -1581,18 +1662,27 @@ pub fn page_scroll(win: HWND, command: usize) {
             ..Default::default()
         };
         GetScrollInfo(win, SB_VERT, &mut info);
+        let max_pos = (info.nMax - info.nPage as i32 + 1).max(0);
+        if max_pos == 0 && OFFSET.get() == 0 {
+            return;
+        }
         let step = px(52);
         let page = (info.nPage as i32 - step).max(step);
-        OFFSET.set(match command {
+        let next = match command {
             0 => info.nPos - step,
             1 => info.nPos + step,
             2 => info.nPos - page,
             3 => info.nPos + page,
             4 | 5 => info.nTrackPos,
             6 => 0,
-            7 => info.nMax,
+            7 => max_pos,
             _ => return,
-        });
+        }
+        .clamp(0, max_pos);
+        if next == OFFSET.get() {
+            return;
+        }
+        OFFSET.set(next);
         reflow(win);
     }
 }
@@ -1651,11 +1741,12 @@ pub fn reflow(win: HWND) {
         SetScrollInfo(win, SB_VERT, &info, 1);
         GetClientRect(win, &mut r);
         s = get_scene(r.right, r.bottom);
-        let mut batch = BeginDeferWindowPos(84);
+        SendMessageW(win, WM_SETREDRAW, 0, 0);
+        let mut batch = BeginDeferWindowPos(88);
         let mut child = GetWindow(win, GW_CHILD);
         while !child.is_null() {
             let id = GetDlgCtrlID(child);
-            let mut flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW;
+            let mut flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
             let [x, y, w, h] =
                 if let Some((_, [x, y, w, h])) = s.nodes.iter().find(|item| item.0 == id) {
                     flags |= SWP_SHOWWINDOW;
@@ -1669,11 +1760,12 @@ pub fn reflow(win: HWND) {
         }
         EndDeferWindowPos(batch);
         scroll(GetDlgItem(win, 7));
+        SendMessageW(win, WM_SETREDRAW, 1, 0);
         RedrawWindow(
             win,
             null(),
             null_mut(),
-            RDW_INVALIDATE | RDW_ALLCHILDREN,
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
         );
         BUSY.set(false);
     }
@@ -1749,7 +1841,7 @@ pub fn hover(win: HWND, h: HWND) {
                 1 | 2
                     | 6
                     | 8..=17
-                    | 40..=47
+                    | 40..=49
                     | 50
                     | 51
                     | 57

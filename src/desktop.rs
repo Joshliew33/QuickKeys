@@ -26,6 +26,7 @@ fn wide(s: &str) -> Vec<u16> {
 mod night;
 mod tray;
 mod typing;
+mod updater;
 
 use windows_sys::Win32::UI::Shell::{NIM_ADD, NIM_DELETE, NIM_MODIFY};
 
@@ -571,10 +572,12 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                         let top = SendMessageW(over, LB_GETTOPINDEX, 0, 0) as i32;
                         let step = if down { 1 } else { -1 };
                         let next = (top + step).clamp(0, (count - vis).max(0));
-                        SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
-                        InvalidateRect(over, null(), 0);
-                        continue;
+                        if next != top {
+                            SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
+                            InvalidateRect(over, null(), 0);
+                        }
                     }
+                    continue;
                 }
                 if !matches!(GetDlgCtrlID(over), 7 | 95)
                     || GetWindowLongW(over, GWL_STYLE) as u32 & WS_VSCROLL == 0
@@ -639,6 +642,10 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
             }
             if msg.message == ui::RECREATE {
                 tray::icon(owner, panel.on, NIM_ADD);
+                continue;
+            }
+            if msg.message == updater::UPDATE_MSG {
+                panel.handle_update_events();
                 continue;
             }
             if panel.capture != 0 {

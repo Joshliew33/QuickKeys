@@ -326,9 +326,20 @@ impl Panel {
                 (57, "还原窗口大小"),
                 (69, "暂停快捷键"),
                 (74, "应用排除"),
+                (48, "检查更新"),
+                (49, "发布页"),
             ] {
                 button(id, label, 0, 0, 100);
             }
+            let ver_ctrl = add(25, w!("STATIC"), "", 0, 0, 200, 36, 0);
+            set(
+                ver_ctrl,
+                &format!(
+                    "QuickKeys v{}  (Windows x64)  ·  {}",
+                    updater::VERSION,
+                    crate::lang::tr("便携版")
+                ),
+            );
             let exclude_field = field(24, 0, 0, 200);
             SendMessageW(
                 exclude_field,
@@ -975,6 +986,20 @@ impl Panel {
                         },
                     );
                     set(self.win, tr("QuickKeys   ·   快捷短语"));
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  (Windows x64)  ·  {}",
+                            updater::VERSION,
+                            tr("便携版")
+                        ),
+                    );
+                    if let Some(info) = updater::cached_release() {
+                        set(
+                            self.ctrl(49),
+                            &format!("{} {}", tr("立即更新"), info.tag),
+                        );
+                    }
                     SendMessageW(
                         self.filter,
                         0x1501,
@@ -1074,6 +1099,75 @@ impl Panel {
                     set(self.ctrl(24), &self.excludes.join(", "));
                     night::toast(self.win, crate::lang::tr("排除应用列表已保存。"), false);
                     return Ok(true);
+                }
+                48 | 124 => {
+                    if updater::is_busy() {
+                        night::toast(self.win, crate::lang::tr("正在检查或下载更新…"), false);
+                        return Ok(false);
+                    }
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("正在检查更新…")
+                        ),
+                    );
+                    night::toast(self.win, crate::lang::tr("正在检查更新…"), false);
+                    updater::check_async(self.win);
+                }
+                49 => {
+                    if updater::is_busy() {
+                        night::toast(self.win, crate::lang::tr("正在检查或下载更新…"), false);
+                        return Ok(false);
+                    }
+                    if let Some(info) = updater::cached_release() {
+                        let prompt = match crate::lang::index() {
+                            1 => format!(
+                                "下載並更新至 {} 嗎？完成後將自動重啟，Data 文件夾會完整保留。",
+                                info.tag
+                            ),
+                            2 => format!(
+                                "Download and install {}? QuickKeys will restart automatically and keep your Data folder.",
+                                info.tag
+                            ),
+                            _ => format!(
+                                "下载并更新至 {} 吗？完成后将自动重启，Data 文件夹会完整保留。",
+                                info.tag
+                            ),
+                        };
+                        if MessageBoxW(
+                            self.win,
+                            wide(&prompt).as_ptr(),
+                            w!("QuickKeys"),
+                            MB_YESNO | MB_ICONQUESTION,
+                        ) == IDYES
+                        {
+                            set(
+                                self.ctrl(25),
+                                &format!(
+                                    "QuickKeys v{}  ·  {}",
+                                    updater::VERSION,
+                                    crate::lang::tr("正在下载更新并校验…")
+                                ),
+                            );
+                            night::toast(
+                                self.win,
+                                crate::lang::tr("正在下载更新并校验 SHA-256…"),
+                                false,
+                            );
+                            updater::download_async(self.win, info);
+                        }
+                    } else {
+                        ShellExecuteW(
+                            null_mut(),
+                            w!("open"),
+                            wide(updater::RELEASES_PAGE).as_ptr(),
+                            null(),
+                            null(),
+                            SW_SHOWNORMAL,
+                        );
+                    }
                 }
                 57 => {
                     ShowWindow(self.win, SW_RESTORE);
@@ -1550,6 +1644,145 @@ impl Panel {
 }
 
 impl Panel {
+    pub fn handle_update_events(&mut self) {
+        for ev in updater::drain_events() {
+            updater::set_busy(false);
+            match ev {
+                updater::UpdateEvent::UpToDate(tag) => {
+                    updater::set_cached_release(None);
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {} ({tag})",
+                            updater::VERSION,
+                            crate::lang::tr("已是最新版本")
+                        ),
+                    );
+                    set(self.ctrl(49), crate::lang::tr("发布页"));
+                    unsafe {
+                        InvalidateRect(self.ctrl(49), null(), 0);
+                    }
+                    night::toast(self.win, crate::lang::tr("当前已是最新版本。"), false);
+                }
+                updater::UpdateEvent::Available(info) => {
+                    let tag = info.tag.clone();
+                    updater::set_cached_release(Some(info.clone()));
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  →  {} {}",
+                            updater::VERSION,
+                            crate::lang::tr("发现新版本"),
+                            tag
+                        ),
+                    );
+                    set(
+                        self.ctrl(49),
+                        &format!("{} {}", crate::lang::tr("立即更新"), tag),
+                    );
+                    unsafe {
+                        InvalidateRect(self.ctrl(49), null(), 0);
+                    }
+                    let prompt = match crate::lang::index() {
+                        1 => format!(
+                            "發現新版本 {}（當前 v{}）。是否立即下載並自動更新？Data 文件夾會完整保留。",
+                            tag, updater::VERSION
+                        ),
+                        2 => format!(
+                            "New version {} available (current v{}). Download and update now? Your Data folder will be preserved.",
+                            tag, updater::VERSION
+                        ),
+                        _ => format!(
+                            "发现新版本 {}（当前 v{}）。是否立即下载并自动更新？Data 文件夹会完整保留。",
+                            tag, updater::VERSION
+                        ),
+                    };
+                    let answer = unsafe {
+                        MessageBoxW(
+                            self.win,
+                            wide(&prompt).as_ptr(),
+                            w!("QuickKeys"),
+                            MB_YESNO | MB_ICONINFORMATION,
+                        )
+                    };
+                    if answer == IDYES {
+                        set(
+                            self.ctrl(25),
+                            &format!(
+                                "QuickKeys v{}  ·  {}",
+                                updater::VERSION,
+                                crate::lang::tr("正在下载更新并校验…")
+                            ),
+                        );
+                        night::toast(
+                            self.win,
+                            crate::lang::tr("正在下载更新并校验 SHA-256…"),
+                            false,
+                        );
+                        updater::download_async(self.win, info);
+                    }
+                }
+                updater::UpdateEvent::CheckFailed(err) => {
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("检查更新失败")
+                        ),
+                    );
+                    night::toast(
+                        self.win,
+                        &format!("{}: {err}", crate::lang::tr("检查更新失败")),
+                        true,
+                    );
+                }
+                updater::UpdateEvent::ReadyToApply(stage, tag) => {
+                    if !self.discard() {
+                        let _ = std::fs::remove_file(&stage);
+                        return;
+                    }
+                    let _ = self.save_ui();
+                    match updater::launch_self_replace(&stage) {
+                        Ok(()) => {
+                            night::toast(
+                                self.win,
+                                &format!("{} {tag}…", crate::lang::tr("正在应用更新")),
+                                false,
+                            );
+                            unsafe {
+                                PostQuitMessage(0);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&stage);
+                            night::toast(
+                                self.win,
+                                &format!("{}: {e}", crate::lang::tr("安装更新失败")),
+                                true,
+                            );
+                        }
+                    }
+                }
+                updater::UpdateEvent::InstallFailed(err) => {
+                    set(
+                        self.ctrl(25),
+                        &format!(
+                            "QuickKeys v{}  ·  {}",
+                            updater::VERSION,
+                            crate::lang::tr("下载更新失败")
+                        ),
+                    );
+                    night::toast(
+                        self.win,
+                        &format!("{}: {err}", crate::lang::tr("下载更新失败")),
+                        true,
+                    );
+                }
+            }
+        }
+    }
+
     fn apply(&self) {
         unsafe {
             let zoom = match ((self.prefs >> 8) & 255) as i32 {

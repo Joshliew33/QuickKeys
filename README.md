@@ -48,9 +48,10 @@
   - 设置页支持配置**全局排除应用**（如 `keepass.exe, 1password.exe`），命中时静默跳过自动触发。
 - **Spotlight 风格多屏快捷搜索**：默认 `Ctrl+Alt+Space` 唤出，自动在当前活动显示器居中弹出；支持多词分词匹配（名称、正文、触发串、路径/网址、分组）、置顶与常用频次优先排序，以及底部实时单行预览。
 - **分组、置顶与优先级排序**：支持自定义分组筛选、置顶星标（★）以及菜单中一键上移/下移调整条目匹配顺序。
-- **系统集成与临时暂停**：
+- **系统集成、版本与自动更新**：
   - 支持开机自启动与启动时静默收起到托盘（支持命令行 `--minimized`）。
   - 支持录制**全局暂停快捷键**，以及托盘菜单「暂停 5 分钟 / 暂停 15 分钟」自动恢复。
+  - 设置页与托盘菜单可随时查看当前版本号，并支持**应用内检查更新**（自动校验 `SHA256SUMS.txt` 后热替换重启，完整保留 `Data/` 数据）。
 - **现代原生界面与 4 套主题**：
   - 统一抗锯齿圆角渲染、Windows 11 原生弹窗圆角与边框、Per-Monitor V2 高 DPI 清晰适配、Keycap 等宽胶囊徽章、列表悬停高亮与非阻塞 Toast 轻提示。
   - 内置 **暮光紫（Dusk）**、**极光青（Tide）**、**晚霞粉（Rose）**、**清昼白（Daylight）** 4 套全色板主题，并支持跟随 Windows 系统深浅色。
@@ -107,9 +108,10 @@ cargo build --release
   - Configure a **global excluded apps list** in Preferences (e.g. `keepass.exe, 1password.exe`) to silently skip triggers in sensitive or full-screen apps.
 - **Multi-Monitor Spotlight Quick Search**: Press `Ctrl+Alt+Space` anywhere to summon a centered popup on the active monitor. Supports multi-term search (name, body, trigger, path/URL, group), pinned & frequency-ranked results, and live single-line preview.
 - **Groups, Pinning & Priority Reordering**: Organize snippets with custom groups, pin favorites (`★`), and move items up/down to control matching priority.
-- **System Integration & Timed Pause**:
+- **System Integration, Version & In-App Updates**:
   - Built-in **Launch at startup** and **Start minimized to tray** (`--minimized`) options.
   - Configurable **Global pause hotkey** plus tray menu **Pause for 5 / 15 min** with automatic resume.
+  - View the current version in Preferences or the tray menu, and **check & install updates directly in-app** with SHA-256 verification and automatic restart while preserving `Data/`.
 - **Refined Native UI & 4 Themes**:
   - Unified anti-aliased rounded rendering, native Windows 11 rounded popups & borders, Per-Monitor V2 High-DPI support, monospaced keycap badges, list hover states, and non-blocking toast notifications.
   - Four full-palette themes—**Dusk**, **Tide**, **Rose**, and **Daylight**—plus **Follow system theme**.

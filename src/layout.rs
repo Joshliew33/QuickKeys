@@ -133,7 +133,23 @@ impl Scene {
             self.field(24, x + 12, y + 96, fw);
             self.put(74, x + 20 + fw, y + 96, 94, 40);
         }
-        self.height = y + sec_h + 28;
+        y += sec_h + 22;
+
+        self.text(crate::lang::tr("关于与更新"), x, y, w, 17);
+        y += 34;
+        let about_h = if small { 122 } else { 80 };
+        self.cards.push([x, y, w, about_h]);
+        if small {
+            self.put(25, x + 14, y + 14, w - 28, 36);
+            let bw = (w - 36) / 2;
+            self.put(48, x + 14, y + 66, bw, 38);
+            self.put(49, x + 22 + bw, y + 66, bw, 38);
+        } else {
+            self.put(25, x + 16, y + 22, w - 278, 36);
+            self.put(48, x + w - 252, y + 21, 114, 38);
+            self.put(49, x + w - 130, y + 21, 114, 38);
+        }
+        self.height = y + about_h + 28;
     }
 
     fn library(&mut self, w: i32, h: i32, single: bool, empty: bool) {
@@ -368,7 +384,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            for id in [79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74] {
+            for id in [79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74, 25, 48, 49] {
                 assert!(prefs.nodes.iter().any(|e| e.0 == id));
             }
             let preview = scene(

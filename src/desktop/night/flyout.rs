@@ -307,11 +307,12 @@ pub fn show_custom(
 }
 
 pub fn show(owner: HWND, kind: i32, selected: usize, has_item: bool) {
-    let heading = match kind {
+    let tray_heading = format!("QuickKeys v{}", updater::VERSION);
+    let heading: &str = match kind {
         41 => crate::lang::tr("编辑工具"),
         45 => crate::lang::tr("发送方式"),
         51 => crate::lang::tr("快捷操作"),
-        _ => "QuickKeys",
+        _ => &tray_heading,
     };
     let entries: &[(usize, usize, &str)] = match kind {
         51 => &[
@@ -361,6 +362,7 @@ pub fn show(owner: HWND, kind: i32, selected: usize, has_item: bool) {
             ),
             (121, 3, crate::lang::tr("暂停 5 分钟")),
             (122, 3, crate::lang::tr("暂停 15 分钟")),
+            (124, 7, crate::lang::tr("检查更新")),
             (0, 0, ""),
             (14, 16, crate::lang::tr("退出 QuickKeys")),
         ],
