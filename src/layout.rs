@@ -205,13 +205,19 @@ impl Scene {
         self.put(6, x + split, y + 28, w - split, 40);
         y += 82;
 
-        let cols = if w >= 600 { 5 } else { 2 };
+        let cols = if w >= 520 {
+            5
+        } else if w >= 360 {
+            3
+        } else {
+            2
+        };
         let opt_rows = if v.fold { 0 } else { (10 + cols - 1) / cols };
-        let option_h = opt_rows * 38;
-        let foot = if small { 126 } else { 80 };
+        let option_h = opt_rows * 34;
+        let foot = if small { 120 } else { 76 };
         let toolbar = if small && !v.file { 80 } else { 42 };
-        let trigger_h = if small { 156 } else { 84 };
-        let edit_h = (height - y - toolbar - trigger_h - 62 - option_h - foot).max(112);
+        let trigger_h = if small { 150 } else { 78 };
+        let edit_h = (height - y - toolbar - trigger_h - 54 - option_h - foot).max(108);
         self.put(7, x + 14, y + 12, w - 28, edit_h - 20);
         y += edit_h;
 
@@ -232,18 +238,18 @@ impl Scene {
                 self.put(id, x + 8 + step * index, y + row * 39, step - 3, 35);
             }
         }
-        y += toolbar + 14;
+        y += toolbar + 12;
 
         if small {
             let split = w * 2 / 5;
             self.text(crate::lang::tr("触发串"), x, y, split - 8, 14);
             self.text(crate::lang::tr("分组（可选）"), x + split, y, w - split, 14);
-            self.field(21, x, y + 26, split - 12);
-            self.field(23, x + split, y + 26, w - split);
-            y += 74;
+            self.field(21, x, y + 25, split - 12);
+            self.field(23, x + split, y + 25, w - split);
+            y += 72;
             self.text(crate::lang::tr("窗口 / exe:进程 · !排除"), x, y, w, 14);
-            self.field(22, x, y + 26, w);
-            y += 76;
+            self.field(22, x, y + 25, w);
+            y += 74;
         } else {
             let c1 = (w * 24) / 100;
             let c3 = (w * 24) / 100;
@@ -257,28 +263,28 @@ impl Scene {
                 14,
             );
             self.text(crate::lang::tr("分组（可选）"), x + c1 + c2, y, c3, 14);
-            self.field(21, x, y + 26, c1 - 10);
-            self.field(22, x + c1, y + 26, c2 - 10);
-            self.field(23, x + c1 + c2, y + 26, c3);
-            y += 80;
+            self.field(21, x, y + 25, c1 - 10);
+            self.field(22, x + c1, y + 25, c2 - 10);
+            self.field(23, x + c1 + c2, y + 25, c3);
+            y += 76;
         }
 
-        self.put(44, x, y, 120, 36);
-        self.put(20, x + w - 112, y, 112, 36);
-        y += 44;
+        self.put(44, x, y, 120, 34);
+        self.put(20, x + w - 112, y, 112, 34);
+        y += 40;
         if !v.fold {
             let step = w / cols;
             for i in 0..10 {
                 self.put(
                     30 + i,
                     x + (i % cols) * step,
-                    y + i / cols * 38,
+                    y + i / cols * 34,
                     step - 2,
-                    36,
+                    32,
                 );
             }
         }
-        y += option_h + 12;
+        y += option_h + 10;
 
         let available = if small { w } else { w - 318 };
         self.put(97, x, y + 5, available, 22);

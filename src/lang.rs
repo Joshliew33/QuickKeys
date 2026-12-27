@@ -40,6 +40,12 @@ pub fn tr(s: &'static str) -> &'static str {
             "例如 keepass.exe, 1password.exe",
             "e.g. keepass.exe, 1password.exe",
         ],
+        "例如 ==" => ["例如 ==", "e.g. =="],
+        "留空不限，支持 exe:进程" => [
+            "留空不限，支持 exe:進程",
+            "Optional, supports exe:app",
+        ],
+        "如 工作 / 代码" => ["如 工作 / 代碼", "e.g. Work / Code"],
         "点击录制搜索快捷键" => ["點擊錄製搜索快捷鍵", "Click to record"],
         "短语库" => ["短語庫", "Library"],
         "描述" => ["描述", "Description"],

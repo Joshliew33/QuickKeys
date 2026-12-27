@@ -144,7 +144,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 let dc = BeginPaint(h, &mut ps);
                 OPEN.with_borrow(|menu| {
                     if let Some(menu) = menu {
-                        menu.draw(Canvas(dc));
+                        if let Some(buf) = BackBuffer::new(dc, 0, 0, menu.width, menu.height) {
+                            menu.draw(Canvas(buf.dc()));
+                        } else {
+                            menu.draw(Canvas(dc));
+                        }
                     }
                 });
                 EndPaint(h, &ps);

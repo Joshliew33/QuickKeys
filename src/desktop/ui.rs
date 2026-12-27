@@ -221,11 +221,11 @@ impl Panel {
                 left: 0,
                 top: 0,
                 right: 1140,
-                bottom: 770,
+                bottom: 760,
             };
             AdjustWindowRect(&mut area, style, 0);
             let win = CreateWindowExW(
-                WS_EX_COMPOSITED,
+                0,
                 class,
                 wide(crate::lang::tr("QuickKeys   ·   快捷短语")).as_ptr(),
                 style,
@@ -375,7 +375,6 @@ impl Panel {
                 284,
                 432,
                 WS_TABSTOP
-                    | WS_VSCROLL
                     | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED)
                         as u32,
             );
@@ -393,9 +392,27 @@ impl Panel {
             let name = field(5, 372, 120, 318);
             let key = button(6, "未设置", 724, 113, 240);
             button(20, "启用此条", 844, 471, 120);
-            field(21, 372, 424, 188);
-            field(22, 660, 424, 292);
-            field(23, 660, 424, 160);
+            let f_trig = field(21, 372, 424, 188);
+            let f_win = field(22, 660, 424, 292);
+            let f_grp = field(23, 660, 424, 160);
+            SendMessageW(
+                f_trig,
+                0x1501,
+                0,
+                wide(crate::lang::tr("例如 ==")).as_ptr() as isize,
+            );
+            SendMessageW(
+                f_win,
+                0x1501,
+                0,
+                wide(crate::lang::tr("留空不限，支持 exe:进程")).as_ptr() as isize,
+            );
+            SendMessageW(
+                f_grp,
+                0x1501,
+                0,
+                wide(crate::lang::tr("如 工作 / 代码")).as_ptr() as isize,
+            );
             button(44, "收起选项  −", 490, 471, 102);
             button(45, "发送", 614, 342, 122);
             for (i, t) in [
@@ -487,6 +504,8 @@ impl Panel {
                 && let (Some(w), Some(h)) = (vals.next(), vals.next())
             {
                 p.resize(w as i32, h as i32);
+            } else {
+                p.resize(night::px(1140), night::px(760));
             }
             p.buttons();
             p.refresh(rules);
@@ -1058,7 +1077,7 @@ impl Panel {
                 }
                 57 => {
                     ShowWindow(self.win, SW_RESTORE);
-                    self.resize(1140, 770);
+                    self.resize(night::px(1140), night::px(760));
                     night::page_scroll(self.win, 6);
                     self.save_ui()?;
                 }

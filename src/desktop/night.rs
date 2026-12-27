@@ -178,6 +178,12 @@ pub fn theme(win: HWND, prefs: u32) {
     PALETTE.set(idx.min(3));
     title(win);
     unsafe {
+        let theme_name = if colors().light {
+            w!("Explorer")
+        } else {
+            w!("DarkMode_Explorer")
+        };
+        SetWindowTheme(win, theme_name, null());
         let mut child = GetWindow(win, GW_CHILD);
         while !child.is_null() {
             let id = GetDlgCtrlID(child);
@@ -190,7 +196,7 @@ pub fn theme(win: HWND, prefs: u32) {
             win,
             null(),
             null_mut(),
-            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            RDW_INVALIDATE | RDW_ALLCHILDREN,
         );
     }
 }
@@ -290,6 +296,70 @@ pub fn mono_font(size: i32) -> HFONT {
     make_font(size, false, true)
 }
 
+pub(crate) struct BackBuffer {
+    dst: HDC,
+    mem: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl BackBuffer {
+    pub(crate) fn new(dst: HDC, x: i32, y: i32, w: i32, h: i32) -> Option<Self> {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        unsafe {
+            let mem = CreateCompatibleDC(dst);
+            if mem.is_null() {
+                return None;
+            }
+            let bmp = CreateCompatibleBitmap(dst, w, h);
+            if bmp.is_null() {
+                DeleteDC(mem);
+                return None;
+            }
+            let old = SelectObject(mem, bmp);
+            if x != 0 || y != 0 {
+                SetViewportOrgEx(mem, -x, -y, null_mut());
+            }
+            Some(Self {
+                dst,
+                mem,
+                bmp,
+                old,
+                x,
+                y,
+                w,
+                h,
+            })
+        }
+    }
+
+    pub(crate) fn dc(&self) -> HDC {
+        self.mem
+    }
+}
+
+impl Drop for BackBuffer {
+    fn drop(&mut self) {
+        unsafe {
+            if self.x != 0 || self.y != 0 {
+                SetViewportOrgEx(self.mem, 0, 0, null_mut());
+            }
+            BitBlt(
+                self.dst, self.x, self.y, self.w, self.h, self.mem, 0, 0, SRCCOPY,
+            );
+            SelectObject(self.mem, self.old);
+            DeleteObject(self.bmp);
+            DeleteDC(self.mem);
+        }
+    }
+}
+
 pub(crate) struct Canvas(pub(crate) HDC);
 
 impl Canvas {
@@ -356,7 +426,8 @@ impl Canvas {
         }
     }
 
-    // Anti-aliased SDF rounded rectangle rendered onto a 24-bit DIB.
+    // Fast anti-aliased SDF rounded rectangle: uses GDI FillRect for interiors/straight edges
+    // and only computes SDF pixels on the 4 small corner squares for large shapes.
     pub(crate) fn aa_rect(
         &self,
         [x, y, width, height]: [i32; 4],
@@ -372,13 +443,72 @@ impl Canvas {
             .min(width as f32 * 0.5)
             .min(height as f32 * 0.5)
             .max(0.0);
-        if r <= 0.5 && fill == border {
+        let has_border = border != fill;
+        if r <= 0.5 {
             self.solid([x, y, width, height], fill);
+            if has_border {
+                self.solid([x, y, width, 1], border);
+                self.solid([x, y + height - 1, width, 1], border);
+                self.solid([x, y, 1, height], border);
+                self.solid([x + width - 1, y, 1, height], border);
+            }
             return;
         }
+
+        let ri = (r.ceil() as i32 + 1).min(width / 2).min(height / 2);
+        if width * height > 5500 && ri > 0 && width > ri * 2 && height > ri * 2 {
+            // Fast interior fill via hardware-accelerated GDI FillRect
+            self.solid([x + ri, y, width - ri * 2, height], fill);
+            self.solid([x, y + ri, ri, height - ri * 2], fill);
+            self.solid([x + width - ri, y + ri, ri, height - ri * 2], fill);
+            if has_border {
+                self.solid([x + ri, y, width - ri * 2, 1], border);
+                self.solid([x + ri, y + height - 1, width - ri * 2, 1], border);
+                self.solid([x, y + ri, 1, height - ri * 2], border);
+                self.solid([x + width - 1, y + ri, 1, height - ri * 2], border);
+            }
+            // Only rasterize the 4 small ri x ri corner tiles
+            let stride = ((ri * 3 + 3) & !3) as usize;
+            let mut corner = vec![0u8; stride * ri as usize];
+            let half_w = width as f32 * 0.5;
+            let half_h = height as f32 * 0.5;
+            let bx = (half_w - r).max(0.0);
+            let by = (half_h - r).max(0.0);
+            for (cx, cy) in [
+                (0, 0),
+                (width - ri, 0),
+                (0, height - ri),
+                (width - ri, height - ri),
+            ] {
+                for ly in 0..ri {
+                    let dy = ((cy + ly) as f32 + 0.5 - half_h).abs() - by;
+                    let dy_pos = dy.max(0.0);
+                    let row_off = ly as usize * stride;
+                    for lx in 0..ri {
+                        let dx = ((cx + lx) as f32 + 0.5 - half_w).abs() - bx;
+                        let dx_pos = dx.max(0.0);
+                        let dist =
+                            (dx_pos * dx_pos + dy_pos * dy_pos).sqrt() + dx.max(dy).min(0.0) - r;
+                        let cov = (0.5 - dist).clamp(0.0, 1.0);
+                        let val = if cov <= 0.0 {
+                            bg
+                        } else if has_border {
+                            let inner = (-0.5 - dist).clamp(0.0, 1.0);
+                            blend(bg, blend(border, fill, inner), cov)
+                        } else {
+                            blend(bg, fill, cov)
+                        };
+                        let start = row_off + lx as usize * 3;
+                        corner[start..start + 3].copy_from_slice(&val.to_le_bytes()[..3]);
+                    }
+                }
+                self.image(x + cx, y + cy, ri, ri, &corner);
+            }
+            return;
+        }
+
         let stride = ((width * 3 + 3) & !3) as usize;
         let mut pixels = vec![0u8; stride * height as usize];
-        let has_border = border != fill;
         let half_w = width as f32 * 0.5;
         let half_h = height as f32 * 0.5;
         let bx = (half_w - r).max(0.0);
@@ -391,14 +521,12 @@ impl Canvas {
                 let dx = (px_i as f32 + 0.5 - half_w).abs() - bx;
                 let dx_pos = dx.max(0.0);
                 let dist = (dx_pos * dx_pos + dy_pos * dy_pos).sqrt() + dx.max(dy).min(0.0) - r;
-                // Negative dist is inside shape.
                 let cov = (0.5 - dist).clamp(0.0, 1.0);
                 let val = if cov <= 0.0 {
                     bg
                 } else if has_border {
                     let inner = (-0.5 - dist).clamp(0.0, 1.0);
-                    let fg = blend(border, fill, inner);
-                    blend(bg, fg, cov)
+                    blend(bg, blend(border, fill, inner), cov)
                 } else {
                     blend(bg, fill, cov)
                 };
@@ -633,49 +761,54 @@ impl Canvas {
             self.solid([px(s.rail) - 1, 0, 1, r.bottom], c.line);
             if s.rail == 326 && r.right >= px(900) {
                 let banner = area([0, 0, 325, 92]);
-                self.sky(PALETTE.get(), banner, false);
-                // Brand overlay directly on banner
+                let theme_idx = PALETTE.get();
+                self.sky(theme_idx, banner, false);
                 let on = RUNNING.get();
-                let ink = if c.light { c.text } else { 0xffffff };
-                let sub_ink = if c.light { c.muted } else { 0xd8dcf5 };
                 let badge_bg = if c.light {
                     blend(c.well, c.accent, 0.12)
                 } else {
-                    blend(c.base, c.accent, 0.25)
+                    blend(c.base, c.accent, 0.22)
                 };
-                self.aa_rect(
-                    [banner[0] + px(16), banner[1] + px(18), px(36), px(36)],
-                    badge_bg,
-                    c.primary,
-                    blend(c.primary, c.accent, 0.6),
-                    px(10) as f32,
-                );
-                self.glyph(
-                    8,
-                    banner[0] + px(25),
-                    banner[1] + px(27),
-                    0xffffff,
-                    c.primary,
-                );
-                self.text(
-                    "QuickKeys",
-                    [banner[0] + px(62), banner[1] + px(14), px(150), px(26)],
-                    ink,
-                    18,
-                    false,
-                );
-                self.text_mono(
-                    "v1.0 PORTABLE",
-                    [banner[0] + px(62), banner[1] + px(40), px(140), px(18)],
-                    sub_ink,
-                    11,
-                    false,
-                );
+                // Night .bgr banners already include artwork logo & title; only render brand text on Daylight.
+                if theme_idx == 3 {
+                    self.aa_rect(
+                        [banner[0] + px(16), banner[1] + px(24), px(36), px(36)],
+                        badge_bg,
+                        c.primary,
+                        blend(c.primary, c.accent, 0.6),
+                        px(10) as f32,
+                    );
+                    self.glyph(
+                        8,
+                        banner[0] + px(25),
+                        banner[1] + px(33),
+                        0xffffff,
+                        c.primary,
+                    );
+                    self.text(
+                        "QuickKeys",
+                        [banner[0] + px(62), banner[1] + px(20), px(150), px(26)],
+                        c.text,
+                        18,
+                        false,
+                    );
+                    self.text_mono(
+                        "v1.0 PORTABLE",
+                        [banner[0] + px(62), banner[1] + px(46), px(140), px(18)],
+                        c.muted,
+                        11,
+                        false,
+                    );
+                }
                 let dot_color = if on { 0x4be3a5 } else { 0xffb36b };
-                let pill_bg = if c.light { c.well } else { blend(c.base, dot_color, 0.18) };
+                let pill_bg = if c.light {
+                    c.well
+                } else {
+                    blend(c.base, dot_color, 0.18)
+                };
                 let pill_w = px(74);
                 let pill_x = banner[0] + banner[2] - pill_w - px(14);
-                let pill_y = banner[1] + px(24);
+                let pill_y = banner[1] + px(14);
                 self.aa_rect(
                     [pill_x, pill_y, pill_w, px(24)],
                     badge_bg,
@@ -919,8 +1052,15 @@ impl Canvas {
                 );
             }
 
-            // Right side keycap badges
-            let mut right_edge = w - px(10);
+            // Right side keycap badges (reserve 10px when overlay scrollbar is active)
+            let total_rows = unsafe { SendMessageW(h, LB_GETCOUNT, 0, 0) } as i32;
+            let mut list_rc = RECT::default();
+            unsafe {
+                GetClientRect(h, &mut list_rc);
+            }
+            let visible_rows = (list_rc.bottom / height.max(1)).max(1);
+            let has_scroll = total_rows > visible_rows;
+            let mut right_edge = w - px(if has_scroll { 16 } else { 10 });
             if is_popup_list && selected {
                 right_edge = self.draw_keycap("Enter ↵", right_edge, y + height / 2, row_bg, true);
             }
@@ -971,6 +1111,34 @@ impl Canvas {
                 12,
                 false,
             );
+
+            // Sleek 4px overlay scrollbar thumb drawn on the right edge (no chunky OS scrollbar)
+            if has_scroll {
+                let top_idx = unsafe { SendMessageW(h, LB_GETTOPINDEX, 0, 0) } as i32;
+                let track_h = list_rc.bottom.max(1);
+                let thumb_h = ((visible_rows * track_h) / total_rows).clamp(px(26), track_h);
+                let max_top = (total_rows - visible_rows).max(1);
+                let thumb_top = (top_idx * (track_h - thumb_h)) / max_top;
+                let thumb_bot = thumb_top + thumb_h;
+                let seg_top = thumb_top.max(y);
+                let seg_bot = thumb_bot.min(y + height);
+                if seg_bot > seg_top {
+                    let bar_w = px(4).max(3);
+                    let bar_x = w - bar_w - px(2);
+                    let thumb_color = if LIST_HOVER.get().0 == h as usize {
+                        blend(c.muted, c.accent, 0.5)
+                    } else {
+                        blend(row_bg, c.muted, if c.light { 0.45 } else { 0.35 })
+                    };
+                    self.aa_rect(
+                        [bar_x, seg_top, bar_w, seg_bot - seg_top],
+                        row_bg,
+                        thumb_color,
+                        thumb_color,
+                        bar_w as f32 * 0.5,
+                    );
+                }
+            }
             return;
         }
 
@@ -1181,10 +1349,10 @@ impl Canvas {
 
         let icon = match id {
             1 => 9,
-            90 => 21,
+            90 | 47 => 21,
             2 | 10 => 10,
             88 => 15,
-            89 => 1,
+            89 | 46 => 1,
             6 | 69 => 8,
             8 => 2,
             9 => 3,
@@ -1253,22 +1421,24 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 Some(0)
             }
             WM_COMMAND if !popup && matches!(w >> 16, 0x100 | 0x200) => {
-                InvalidateRect(h, null(), 1);
+                InvalidateRect(h, null(), 0);
                 None
             }
-            WM_ERASEBKGND if !popup => Some(1),
-            WM_PAINT if !popup => {
+            WM_ERASEBKGND => Some(1),
+            WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(h, &mut ps);
                 if !dc.is_null() {
-                    Canvas(dc).back(false, h);
+                    let mut r = RECT::default();
+                    GetClientRect(h, &mut r);
+                    if let Some(buf) = BackBuffer::new(dc, 0, 0, r.right, r.bottom) {
+                        Canvas(buf.dc()).back(popup, h);
+                    } else {
+                        Canvas(dc).back(popup, h);
+                    }
                 }
                 EndPaint(h, &ps);
                 Some(0)
-            }
-            WM_ERASEBKGND => {
-                Canvas(w as _).back(popup, h);
-                Some(1)
             }
             WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let dc = w as HDC;
@@ -1293,7 +1463,14 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
             }
             WM_DRAWITEM => {
                 let d = &*(l as *const DRAWITEMSTRUCT);
-                Canvas(d.hDC).draw(d);
+                let a = d.rcItem;
+                let w = a.right - a.left;
+                let h_item = a.bottom - a.top;
+                if let Some(buf) = BackBuffer::new(d.hDC, a.left, a.top, w, h_item) {
+                    Canvas(buf.dc()).draw(d);
+                } else {
+                    Canvas(d.hDC).draw(d);
+                }
                 Some(1)
             }
             WM_MEASUREITEM => {
@@ -1496,7 +1673,7 @@ pub fn reflow(win: HWND) {
             win,
             null(),
             null_mut(),
-            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            RDW_INVALIDATE | RDW_ALLCHILDREN,
         );
         BUSY.set(false);
     }
@@ -1613,7 +1790,20 @@ pub fn list_hover(list: HWND, target: HWND, mouse_y: i32) {
         };
         let old = LIST_HOVER.replace(next);
         if old != next && !list.is_null() {
-            InvalidateRect(list, null(), 0);
+            for (h_ref, row) in [old, next] {
+                if h_ref == list as usize && row >= 0 {
+                    let mut rc = RECT::default();
+                    if SendMessageW(
+                        list,
+                        LB_GETITEMRECT,
+                        row as usize,
+                        (&mut rc as *mut RECT) as isize,
+                    ) != LB_ERR as isize
+                    {
+                        InvalidateRect(list, &rc, 0);
+                    }
+                }
+            }
         }
     }
 }

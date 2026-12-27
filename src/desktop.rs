@@ -561,7 +561,22 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                     continue;
                 }
                 let over = WindowFromPoint(msg.pt);
-                if !matches!(GetDlgCtrlID(over), 4 | 7 | 95)
+                if GetDlgCtrlID(over) == 4 {
+                    let count = SendMessageW(over, LB_GETCOUNT, 0, 0) as i32;
+                    let ih = SendMessageW(over, LB_GETITEMHEIGHT, 0, 0).max(1) as i32;
+                    let mut rc = RECT::default();
+                    GetClientRect(over, &mut rc);
+                    let vis = (rc.bottom / ih).max(1);
+                    if count > vis {
+                        let top = SendMessageW(over, LB_GETTOPINDEX, 0, 0) as i32;
+                        let step = if down { 1 } else { -1 };
+                        let next = (top + step).clamp(0, (count - vis).max(0));
+                        SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
+                        InvalidateRect(over, null(), 0);
+                        continue;
+                    }
+                }
+                if !matches!(GetDlgCtrlID(over), 7 | 95)
                     || GetWindowLongW(over, GWL_STYLE) as u32 & WS_VSCROLL == 0
                 {
                     night::page_scroll(owner, usize::from(down));
@@ -619,6 +634,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                     (top - delta.signum() as isize).clamp(0, end) as usize,
                     0,
                 );
+                InvalidateRect(list, null(), 0);
                 continue;
             }
             if msg.message == ui::RECREATE {
