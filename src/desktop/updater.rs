@@ -23,9 +23,9 @@ pub struct ReleaseInfo {
 
 #[derive(Debug, Clone)]
 pub enum UpdateEvent {
-    UpToDate(String),
-    Available(ReleaseInfo),
-    CheckFailed(String),
+    UpToDate(String, bool),
+    Available(ReleaseInfo, bool),
+    CheckFailed(String, bool),
     ReadyToApply(PathBuf, String, String),
     InstallFailed(String),
 }
@@ -155,7 +155,7 @@ pub fn is_trusted_release_url(url: &str) -> bool {
     }
 }
 
-pub fn check_async(owner: HWND) {
+pub fn check_async(owner: HWND, silent: bool) {
     if BUSY.replace(true) {
         return;
     }
@@ -164,7 +164,7 @@ pub fn check_async(owner: HWND) {
         let ps = match system_powershell() {
             Ok(p) => p,
             Err(e) => {
-                push_event(owner_addr as HWND, UpdateEvent::CheckFailed(e));
+                push_event(owner_addr as HWND, UpdateEvent::CheckFailed(e, silent));
                 return;
             }
         };
@@ -190,21 +190,28 @@ pub fn check_async(owner: HWND) {
                 let exe_url = parts.next().unwrap_or("").trim().to_owned();
                 let sha_url = parts.next().unwrap_or("").trim().to_owned();
                 if tag.is_empty() {
-                    UpdateEvent::CheckFailed(crate::lang::tr("无法解析版本信息").to_owned())
+                    UpdateEvent::CheckFailed(
+                        crate::lang::tr("无法解析版本信息").to_owned(),
+                        silent,
+                    )
                 } else if is_newer(&tag, VERSION) {
                     if !is_trusted_release_url(&exe_url) || !is_trusted_release_url(&sha_url) {
                         UpdateEvent::CheckFailed(
                             crate::lang::tr("发布文件地址或校验文件未通过安全校验").to_owned(),
+                            silent,
                         )
                     } else {
-                        UpdateEvent::Available(ReleaseInfo {
-                            tag,
-                            exe_url,
-                            sha_url,
-                        })
+                        UpdateEvent::Available(
+                            ReleaseInfo {
+                                tag,
+                                exe_url,
+                                sha_url,
+                            },
+                            silent,
+                        )
                     }
                 } else {
-                    UpdateEvent::UpToDate(tag)
+                    UpdateEvent::UpToDate(tag, silent)
                 }
             }
             Ok(out) => {
@@ -216,9 +223,9 @@ pub fn check_async(owner: HWND) {
                     .chars()
                     .take(80)
                     .collect();
-                UpdateEvent::CheckFailed(msg)
+                UpdateEvent::CheckFailed(msg, silent)
             }
-            Err(e) => UpdateEvent::CheckFailed(e.to_string()),
+            Err(e) => UpdateEvent::CheckFailed(e.to_string(), silent),
         };
         push_event(owner_addr as HWND, ev);
     });

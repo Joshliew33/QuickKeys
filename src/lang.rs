@@ -392,6 +392,18 @@ pub fn tr(s: &'static str) -> &'static str {
             "目標路徑包含非法控制字元，已阻止打開。",
             "Target path contains invalid control characters and was blocked.",
         ],
+        "启动时自动检查更新" => [
+            "啓動時自動檢查更新",
+            "Auto-check updates on startup",
+        ],
+        "已启用启动时自动检查更新。" => [
+            "已啓用啓動時自動檢查更新。",
+            "Startup update check enabled.",
+        ],
+        "已关闭启动时自动检查更新。" => [
+            "已關閉啓動時自動檢查更新。",
+            "Startup update check disabled.",
+        ],
         _ => return s,
     };
     match index() {

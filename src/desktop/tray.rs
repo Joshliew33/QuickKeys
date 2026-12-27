@@ -25,6 +25,26 @@ pub fn icon(win: HWND, on: bool, action: u32) -> bool {
     }
 }
 
+pub fn notify(win: HWND, title: &str, body: &str) -> bool {
+    unsafe {
+        let mut n = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: win,
+            uID: 1,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_INFO,
+            ..Default::default()
+        };
+        let t = wide(title);
+        let tlen = t.len().min(n.szInfoTitle.len().saturating_sub(1));
+        n.szInfoTitle[..tlen].copy_from_slice(&t[..tlen]);
+        let b = wide(body);
+        let blen = b.len().min(n.szInfo.len().saturating_sub(1));
+        n.szInfo[..blen].copy_from_slice(&b[..blen]);
+        Shell_NotifyIconW(NIM_MODIFY, &n) != 0
+    }
+}
+
 pub fn show(h: HWND) {
     unsafe {
         ShowWindow(h, SW_RESTORE);

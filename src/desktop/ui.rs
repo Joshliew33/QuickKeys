@@ -101,6 +101,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             PostMessageW(h, EVENT, 123, 0);
             return 0;
         }
+        if m == WM_TIMER && w == 97 {
+            KillTimer(h, 97);
+            PostMessageW(h, EVENT, 127, 0);
+            return 0;
+        }
         match m {
             WM_SETTINGCHANGE => {
                 PostMessageW(h, EVENT, 125, 0);
@@ -156,6 +161,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     }
                     WM_RBUTTONUP => {
                         PostMessageW(h, EVENT, 19, 0);
+                    }
+                    0x0405 => {
+                        // NIN_BALLOONUSERCLICK: open settings page to show the update action
+                        PostMessageW(h, EVENT, 18, 0);
+                        PostMessageW(h, EVENT, 50, 0);
                     }
                     _ => {}
                 }
@@ -224,6 +234,10 @@ impl Panel {
 
     pub fn sensitive_guard(&self) -> bool {
         self.prefs & (1 << 18) == 0
+    }
+
+    pub fn auto_update_check(&self) -> bool {
+        self.prefs & (1 << 19) == 0
     }
 
     pub fn new(
@@ -355,6 +369,7 @@ impl Panel {
                 (68, "开机自启动"),
                 (78, "敏感应用自动保护"),
                 (119, "本机加密短语库 (DPAPI)"),
+                (120, "启动时自动检查更新"),
                 (57, "还原窗口大小"),
                 (69, "暂停快捷键"),
                 (74, "应用排除"),
@@ -1192,6 +1207,25 @@ impl Panel {
                         false,
                     );
                 }
+                120 => {
+                    self.prefs ^= 1 << 19;
+                    self.apply();
+                    self.save_ui()?;
+                    night::toast(
+                        self.win,
+                        if self.auto_update_check() {
+                            crate::lang::tr("已启用启动时自动检查更新。")
+                        } else {
+                            crate::lang::tr("已关闭启动时自动检查更新。")
+                        },
+                        false,
+                    );
+                }
+                127 => {
+                    if self.auto_update_check() && !updater::is_busy() {
+                        updater::check_async(self.win, true);
+                    }
+                }
                 125 => {
                     if self.prefs & (1 << 16) != 0 {
                         night::theme(self.win, self.prefs);
@@ -1223,7 +1257,7 @@ impl Panel {
                         ),
                     );
                     night::toast(self.win, crate::lang::tr("正在检查更新…"), false);
-                    updater::check_async(self.win);
+                    updater::check_async(self.win, false);
                 }
                 49 => {
                     if updater::is_busy() {
@@ -1757,8 +1791,11 @@ impl Panel {
         for ev in updater::drain_events() {
             updater::set_busy(false);
             match ev {
-                updater::UpdateEvent::UpToDate(_tag) => {
+                updater::UpdateEvent::UpToDate(_tag, silent) => {
                     updater::set_cached_release(None);
+                    if silent {
+                        continue;
+                    }
                     set(
                         self.ctrl(25),
                         &format!(
@@ -1773,7 +1810,7 @@ impl Panel {
                     }
                     night::toast(self.win, crate::lang::tr("当前已是最新版本。"), false);
                 }
-                updater::UpdateEvent::Available(info) => {
+                updater::UpdateEvent::Available(info, silent) => {
                     let tag = info.tag.clone();
                     updater::set_cached_release(Some(info.clone()));
                     set(
@@ -1791,6 +1828,30 @@ impl Panel {
                     );
                     unsafe {
                         InvalidateRect(self.ctrl(49), null(), 0);
+                    }
+                    let window_hidden = unsafe { IsWindowVisible(self.win) == 0 };
+                    if silent && window_hidden {
+                        let title = match crate::lang::index() {
+                            1 => format!("QuickKeys 發現新版本 {tag}"),
+                            2 => format!("QuickKeys {tag} Available"),
+                            _ => format!("QuickKeys 发现新版本 {tag}"),
+                        };
+                        let body = match crate::lang::index() {
+                            1 => format!(
+                                "目前版本 v{}。點擊此通知開啟設定並確認更新（全程 SHA-256 校驗）。",
+                                updater::VERSION
+                            ),
+                            2 => format!(
+                                "Current v{}. Click to open Preferences and review the SHA-256 verified update.",
+                                updater::VERSION
+                            ),
+                            _ => format!(
+                                "当前版本 v{}。点击此通知打开设置并确认更新（全程 SHA-256 校验）。",
+                                updater::VERSION
+                            ),
+                        };
+                        tray::notify(self.win, &title, &body);
+                        continue;
                     }
                     let prompt = match crate::lang::index() {
                         1 => format!(
@@ -1831,7 +1892,10 @@ impl Panel {
                         updater::download_async(self.win, info);
                     }
                 }
-                updater::UpdateEvent::CheckFailed(err) => {
+                updater::UpdateEvent::CheckFailed(err, silent) => {
+                    if silent {
+                        continue;
+                    }
                     set(
                         self.ctrl(25),
                         &format!(
@@ -1914,6 +1978,7 @@ impl Panel {
             night::toggle(self.ctrl(68), autostart_enabled());
             night::toggle(self.ctrl(78), self.sensitive_guard());
             night::toggle(self.ctrl(119), self.encrypted);
+            night::toggle(self.ctrl(120), self.auto_update_check());
             night::scale(self.win, zoom, self.prefs & 8 != 0);
             night::theme(self.win, self.prefs);
             night::motion(self.prefs & 1 != 0);

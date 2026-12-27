@@ -13,7 +13,7 @@ QuickKeys is built to be auditable, minimal-dependency, offline-first, and resis
 
 ### 1. Minimal Attack Surface & Verifiable Builds / 极简攻击面与可验证构建
 - **Single direct dependency**: Only Microsoft's `windows-sys` crate is used—no third-party networking frameworks, browser engines, or background telemetry SDKs.
-- **Offline by default**: QuickKeys never connects to the internet unless the user explicitly clicks **Check for Updates**.
+- **Transparent update check (opt-out)**: On startup (after a 5-second delay), QuickKeys performs a single anonymous `GET` request to GitHub's `releases/latest` API (sending only `User-Agent: QuickKeys/<version>`, zero telemetry or user data) and notifies you if a newer version exists. Downloads never happen automatically without explicit confirmation, and you can disable **Auto-check updates on startup** in Preferences for 100% offline operation.
 - **Verifiable releases**: Every GitHub Release publishes `SHA256SUMS.txt` and (from upcoming releases onward) GitHub Build Provenance Attestations so downloaded binaries can be cryptographically tied back to this public repository's GitHub Actions build.
 
 ### 2. Anti-Leakage Protections / 防资料泄露

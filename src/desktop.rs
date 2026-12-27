@@ -583,6 +583,9 @@ pub fn run(
             tray::icon(owner, p.on, NIM_MODIFY);
         };
         bind(&panel, &rules);
+        if panel.auto_update_check() {
+            SetTimer(owner, 97, 5000, None);
+        }
         let mut target = nil;
         let mut target_title = String::new();
         let mut target_proc = String::new();
