@@ -1,6 +1,22 @@
-# QuickKeys 0.9 便携版
+<div align="center">
+  <img src="assets/icon.svg" alt="QuickKeys Logo" width="76" />
+  <h1>QuickKeys 0.9 便携版</h1>
+  <p>Windows 10 / 11 x64 轻量级快捷短语展开与全局快捷键工具（Rust 原生构建）</p>
+  <p>
+    <a href="https://github.com/Joshliew33/QuickKeys/actions/workflows/ci-release.yml">
+      <img src="https://github.com/Joshliew33/QuickKeys/actions/workflows/ci-release.yml/badge.svg" alt="CI and Release" />
+    </a>
+    <a href="https://github.com/Joshliew33/QuickKeys/releases">
+      <img src="https://img.shields.io/github/v/release/Joshliew33/QuickKeys?display_name=tag" alt="Latest Release" />
+    </a>
+  </p>
+</div>
 
-Windows 10 / 11 x64。先退出旧版，再双击 QuickKeys.exe。设置全部在程序内完成。升级旧便携版时保留 Data 文件夹，只替换 EXE。首次运行可选择复制旧版本机数据。数据未加密，请勿保存密码。
+<p align="center">
+  <img src="docs/preview.jpg" alt="QuickKeys 主界面与快捷搜索预览" width="100%" />
+</p>
+
+Windows 10 / 11 x64。前往 [Releases](https://github.com/Joshliew33/QuickKeys/releases) 下载便携版压缩包，先退出旧版，再双击 `QuickKeys.exe`。设置全部在程序内完成。升级旧便携版时保留 `Data` 文件夹，只替换 EXE。首次运行可选择复制旧版本机数据。数据未加密，请勿保存密码。
 
 ## 像截图一样输入 == 展开
 
@@ -53,6 +69,10 @@ Windows 10 / 11 x64。先退出旧版，再双击 QuickKeys.exe。设置全部�
 图标资源位于 assets，MSVC 构建使用 rc.exe，GNU 交叉编译使用 x86_64-w64-mingw32-windres，可用 WINDRES_CPP 指定预处理器。
 
 ## 0.7 夜景主题
+
+| 暮光紫（Dusk） | 极光青（Tide） | 晚霞粉（Rose） |
+| :---: | :---: | :---: |
+| ![暮光紫 Dusk](assets/dusk.svg) | ![极光青 Tide](assets/tide.svg) | ![晚霞粉 Rose](assets/rose.svg) |
 
 左下角「设置」选择暮光紫、极光青或晚霞粉。主题和窗口偏好保存在 Data/library.ui。左侧可筛选全部、短语、文件（含网址）。首次打开默认选中第一条，新增请点「新建短语」。底栏显示保存状态、字符数和行数。Data/Backups/previous.qkeys 保留上一次保存前的短语库。退出程序后复制整个文件夹即可迁移。
 

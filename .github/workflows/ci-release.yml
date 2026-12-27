@@ -1,0 +1,117 @@
+name: CI and Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Test & Build (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC and Windows SDK (rc.exe)
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify resource compiler
+        shell: pwsh
+        run: |
+          where.exe rc.exe
+          rustc --version
+          cargo --version
+
+      - name: Run unit tests
+        run: cargo test --verbose
+
+      - name: Run Clippy lints
+        run: cargo clippy --all-targets
+
+      - name: Build release binary
+        run: cargo build --release --verbose
+
+      - name: Package Windows x64 portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          }
+          New-Item -ItemType Directory -Force -Path stage\QuickKeys, dist | Out-Null
+          Copy-Item target\release\quickkeys.exe stage\QuickKeys\QuickKeys.exe
+          Copy-Item README.md stage\QuickKeys\README.md
+          Copy-Item target\release\quickkeys.exe dist\QuickKeys.exe
+          $zipPath = "dist\QuickKeys-$ver-windows-x64.zip"
+          Compress-Archive -Path stage\QuickKeys\* -DestinationPath $zipPath -Force
+          $hashes = Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Resolve-Path dist).Path + '\SHA256SUMS.txt', $hashes)
+          Get-ChildItem dist | Format-Table Name, Length -AutoSize
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickkeys-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: test-and-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: quickkeys-windows-x64
+          path: dist
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
+          $notes = @"
+          ## QuickKeys $tag (Windows x64 Portable)
+
+          - **Portable ZIP**: 解压后双击 ``QuickKeys.exe`` 即可运行，数据保存在同目录 ``Data/`` 文件夹中。
+          - **SHA256SUMS.txt**: 包含本次发布产物的 SHA-256 校验值。
+          - **CI Verified**: 已在 GitHub Actions ``windows-latest`` 环境通过 ``cargo test`` 与 ``cargo build --release``。
+          "@
+          $notesPath = 'release-notes.md'
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+          gh release create $tag $files --title "QuickKeys $tag" --notes-file $notesPath
