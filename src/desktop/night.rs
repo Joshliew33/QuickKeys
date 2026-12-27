@@ -96,6 +96,9 @@ thread_local! {
     static TOAST_DATA: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) };
     static VIEW: Cell<layout::View> = Cell::new(layout::View::default());
     static OFFSET: Cell<i32> = const { Cell::new(0) };
+    static MAX_SCROLL: Cell<i32> = const { Cell::new(0) };
+    static PAGE_SB_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    static LIST_SB_AT: Cell<Option<(usize, std::time::Instant)>> = const { Cell::new(None) };
     static SCALE: Cell<i32> = const { Cell::new(100) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static MOTION: Cell<bool> = const { Cell::new(true) };
@@ -144,6 +147,13 @@ pub fn px(v: i32) -> i32 {
 
 pub fn zoom() -> i32 {
     SCALE.get()
+}
+
+pub fn touch_list_scroll(owner: HWND, list: HWND) {
+    LIST_SB_AT.set(Some((list as usize, std::time::Instant::now())));
+    unsafe {
+        SetTimer(owner, 87, 1100, None);
+    }
 }
 
 pub fn set_running(on: bool) {
@@ -1210,6 +1220,28 @@ impl Canvas {
                 _ => {}
             }
         }
+
+        // Auto-hiding ultra-thin 4px page overlay scrollbar (only visible while scrolling)
+        let max_scroll = MAX_SCROLL.get();
+        if max_scroll > 0
+            && let Some(at) = PAGE_SB_AT.get()
+            && at.elapsed().as_millis() < 1100
+        {
+            let total_h = r.bottom + max_scroll;
+            let track_top = px(10);
+            let track_h = (r.bottom - px(20)).max(px(40));
+            let thumb_h = ((r.bottom * track_h) / total_h.max(1)).clamp(px(32), track_h);
+            let thumb_top = track_top + (OFFSET.get() * (track_h - thumb_h)) / max_scroll;
+            let bar_w = px(4).max(3);
+            let bar_x = r.right - bar_w - px(4);
+            let thumb_color = blend(c.muted, c.accent, 0.45);
+            self.aa_rect_over(
+                [bar_x, thumb_top, bar_w, thumb_h],
+                thumb_color,
+                thumb_color,
+                bar_w as f32 * 0.5,
+            );
+        }
     }
 
     fn draw(&self, d: &DRAWITEMSTRUCT) {
@@ -1319,7 +1351,6 @@ impl Canvas {
                 );
             }
 
-            // Right side keycap badges (reserve 10px when overlay scrollbar is active)
             let total_rows = unsafe { SendMessageW(h, LB_GETCOUNT, 0, 0) } as i32;
             let mut list_rc = RECT::default();
             unsafe {
@@ -1327,7 +1358,12 @@ impl Canvas {
             }
             let visible_rows = (list_rc.bottom / height.max(1)).max(1);
             let has_scroll = total_rows > visible_rows;
-            let mut right_edge = w - px(if has_scroll { 16 } else { 10 });
+            // Auto-hiding 4px overlay scrollbar thumb (visible only while scrolling)
+            let show_list_sb = has_scroll
+                && LIST_SB_AT
+                    .get()
+                    .is_some_and(|(lh, at)| lh == h as usize && at.elapsed().as_millis() < 1100);
+            let mut right_edge = w - px(10);
             if is_popup_list && selected {
                 right_edge = self.draw_keycap("Enter ↵", right_edge, y + height / 2, row_bg, true);
             }
@@ -1379,8 +1415,8 @@ impl Canvas {
                 false,
             );
 
-            // Sleek 4px overlay scrollbar thumb drawn on the right edge (no chunky OS scrollbar)
-            if has_scroll {
+            // Sleek auto-hiding 4px overlay scrollbar thumb drawn on the right edge while scrolling
+            if show_list_sb {
                 let top_idx = unsafe { SendMessageW(h, LB_GETTOPINDEX, 0, 0) } as i32;
                 let track_h = list_rc.bottom.max(1);
                 let thumb_h = ((visible_rows * track_h) / total_rows).clamp(px(26), track_h);
@@ -1392,14 +1428,9 @@ impl Canvas {
                 if seg_bot > seg_top {
                     let bar_w = px(4).max(3);
                     let bar_x = w - bar_w - px(2);
-                    let thumb_color = if LIST_HOVER.get().0 == h as usize {
-                        blend(c.muted, c.accent, 0.5)
-                    } else {
-                        blend(row_bg, c.muted, if c.light { 0.45 } else { 0.35 })
-                    };
-                    self.aa_rect(
+                    let thumb_color = blend(c.muted, c.accent, 0.5);
+                    self.aa_rect_over(
                         [bar_x, seg_top, bar_w, seg_bot - seg_top],
-                        row_bg,
                         thumb_color,
                         thumb_color,
                         bar_w as f32 * 0.5,
@@ -1745,6 +1776,38 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 }
                 Some(0)
             }
+            WM_TIMER if w == 86 && !popup => {
+                KillTimer(h, 86);
+                PAGE_SB_AT.set(None);
+                let mut r = RECT::default();
+                GetClientRect(h, &mut r);
+                let strip = RECT {
+                    left: (r.right - px(14)).max(0),
+                    top: 0,
+                    right: r.right,
+                    bottom: r.bottom,
+                };
+                InvalidateRect(h, &strip, 0);
+                Some(0)
+            }
+            WM_TIMER if w == 87 && !popup => {
+                KillTimer(h, 87);
+                if let Some((lh, _)) = LIST_SB_AT.take() {
+                    let list = lh as HWND;
+                    if !list.is_null() && IsWindow(list) != 0 {
+                        let mut r = RECT::default();
+                        GetClientRect(list, &mut r);
+                        let strip = RECT {
+                            left: (r.right - px(12)).max(0),
+                            top: 0,
+                            right: r.right,
+                            bottom: r.bottom,
+                        };
+                        InvalidateRect(list, &strip, 0);
+                    }
+                }
+                Some(0)
+            }
             WM_COMMAND if !popup && matches!(w >> 16, 0x100 | 0x200) => {
                 InvalidateRect(h, null(), 0);
                 None
@@ -1906,33 +1969,31 @@ pub fn narrow(win: HWND) -> bool {
 
 pub fn page_scroll(win: HWND, command: usize) {
     unsafe {
-        let mut info = SCROLLINFO {
-            cbSize: size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_ALL,
-            ..Default::default()
-        };
-        GetScrollInfo(win, SB_VERT, &mut info);
-        let max_pos = (info.nMax - info.nPage as i32 + 1).max(0);
+        let max_pos = MAX_SCROLL.get();
         if max_pos == 0 && OFFSET.get() == 0 {
             return;
         }
-        let step = px(52);
-        let page = (info.nPage as i32 - step).max(step);
+        let mut r = RECT::default();
+        GetClientRect(win, &mut r);
+        let step = px(56);
+        let page = (r.bottom - step).max(step);
+        let cur = OFFSET.get();
         let next = match command {
-            0 => info.nPos - step,
-            1 => info.nPos + step,
-            2 => info.nPos - page,
-            3 => info.nPos + page,
-            4 | 5 => info.nTrackPos,
+            0 => cur - step,
+            1 => cur + step,
+            2 => cur - page,
+            3 => cur + page,
             6 => 0,
             7 => max_pos,
             _ => return,
         }
         .clamp(0, max_pos);
-        if next == OFFSET.get() {
+        if next == cur {
             return;
         }
         OFFSET.set(next);
+        PAGE_SB_AT.set(Some(std::time::Instant::now()));
+        SetTimer(win, 86, 1100, None);
         reflow(win);
     }
 }
@@ -1968,29 +2029,11 @@ pub fn reflow(win: HWND) {
         sync_dpi(win);
         let mut r = RECT::default();
         GetClientRect(win, &mut r);
-        let bar = if GetWindowLongW(win, GWL_STYLE) as u32 & WS_VSCROLL != 0 {
-            GetSystemMetrics(SM_CXVSCROLL)
-        } else {
-            0
-        };
-        let mut s = get_scene(r.right + bar, r.bottom);
-        if px(s.height) > r.bottom {
-            s = get_scene(r.right + bar - GetSystemMetrics(SM_CXVSCROLL), r.bottom);
-        }
-        let max = px(s.height).max(r.bottom);
-        let off = OFFSET.get().clamp(0, (max - r.bottom).max(0));
+        let s = get_scene(r.right, r.bottom);
+        let max_scroll = (px(s.height) - r.bottom).max(0);
+        MAX_SCROLL.set(max_scroll);
+        let off = OFFSET.get().clamp(0, max_scroll);
         OFFSET.set(off);
-        let info = SCROLLINFO {
-            cbSize: size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_PAGE | SIF_POS | SIF_RANGE,
-            nMax: max - 1,
-            nPage: r.bottom as u32,
-            nPos: off,
-            ..Default::default()
-        };
-        SetScrollInfo(win, SB_VERT, &info, 1);
-        GetClientRect(win, &mut r);
-        s = get_scene(r.right, r.bottom);
         SendMessageW(win, WM_SETREDRAW, 0, 0);
         let mut batch = BeginDeferWindowPos(88);
         let mut child = GetWindow(win, GW_CHILD);

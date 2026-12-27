@@ -574,6 +574,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                         let next = (top + step).clamp(0, (count - vis).max(0));
                         if next != top {
                             SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
+                            night::touch_list_scroll(owner, over);
                             InvalidateRect(over, null(), 0);
                         }
                     }
@@ -637,6 +638,7 @@ pub fn run(mut rules: Vec<Rule>, data: String, path: std::path::PathBuf, minimiz
                     (top - delta.signum() as isize).clamp(0, end) as usize,
                     0,
                 );
+                night::touch_list_scroll(owner, list);
                 InvalidateRect(list, null(), 0);
                 continue;
             }
