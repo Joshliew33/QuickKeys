@@ -1,0 +1,20 @@
+/target
+
+# Runtime data and user phrase libraries
+Data/
+*.qkeys
+*.ui
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
