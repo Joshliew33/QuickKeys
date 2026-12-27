@@ -1642,7 +1642,7 @@ impl Canvas {
         let focus = d.itemState & ODS_FOCUS != 0;
 
         // Anti-aliased toggle switches
-        if is_toggle_id(id) {
+        if is_toggle_id(id as i32) {
             let on = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) != 0 };
             let t = progress(h, on);
             let off_track = if c.light { 0xcbd2e0 } else { 0x2c3242 };
