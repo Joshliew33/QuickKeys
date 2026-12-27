@@ -183,9 +183,8 @@ jobs:
           ### 简体中文
           - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」（或等待启动后 5 秒自动提醒）一键校验 SHA-256 并热升级。
           - **本版修复（$tag）**：
-            - **修复滚轮滚动穿透至后台应用**：改用 ``WM_MOUSEWHEEL`` / ``WM_MOUSEHWHEEL`` 精确坐标并校验 ``GetAncestor(..., GA_ROOT)`` 归属，无论窗口处于前台还是非活动/置顶状态均完整消费窗口内垂直与水平滚轮，彻底避免带动背后应用一起滚动
-            - **修复设置页新开关悬停异常跳动**：将「敏感应用自动保护」「本机加密短语库 (DPAPI)」「启动时自动检查更新」三个开关彻底从按钮 ``hover`` 动画中分离，为全部设置页开关补齐平滑切换动画并柔化焦点外框
-            - **完整保留安全基线与自动提醒**：含启动静默检查新版本与托盘气泡通知、敏感应用零触碰防护、剪贴板三重隐私隔离、防命令/更新跳板加固、DPAPI 本地加密与内存清零、MIT 协议与构建溯源证明
+            - **彻底根治快速滚轮穿透到背后应用**：移除 ``night::reflow()`` 对顶层主窗口发送的 ``WM_SETREDRAW(0)/(1)``，避免 Windows ``DefWindowProc`` 临时清除 ``WS_VISIBLE`` 导致连续滚轮瞬间穿透至 Chrome 等背后软件；保留 ``BeginDeferWindowPos + SWP_NOREDRAW + BackBuffer`` 无闪烁重排，并在设置页跳过无关的编辑器滚动条刷新以进一步提升顺滑度
+            - **完整保留安全基线与近期修复**：含设置页开关平滑动画与悬停隔离、启动静默检查新版本与托盘气泡通知、敏感应用零触碰防护、剪贴板三重隐私隔离、防命令/更新跳板加固、DPAPI 本地加密与内存清零、MIT 协议与构建溯源证明
           - **校验与溯源验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；支持通过 ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys`` 验证官方 CI 构建溯源。已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
 
           ---
@@ -193,9 +192,8 @@ jobs:
           ### English
           - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (or via the startup update notification) with full SHA-256 verification.
           - **Fixes in $tag**:
-            - **Fixed Background Window Scroll-Through**: Decodes exact ``WM_MOUSEWHEEL`` / ``WM_MOUSEHWHEEL`` cursor coordinates and checks ``GetAncestor(..., GA_ROOT)`` ownership so wheel scrolling stays isolated to QuickKeys (including inactive/always-on-top states, Spotlight, toast, and flyout) without leaking to background apps
-            - **Fixed Settings Toggle Switch Hover Glitches**: Separated **Auto-guard password apps**, **Encrypt library (DPAPI)**, and **Auto-check updates on startup** from button hover animations, added smooth toggle transitions for all settings switches, and softened toggle focus rings
-            - **Includes Full Security Baseline & Update Alerts**: Startup silent update check with tray notification, zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation, hardened updater & ``open`` checks, DPAPI vault encryption, MIT License, and GitHub Build Provenance Attestations
+            - **Eliminated Rapid Scroll-Through into Background Apps**: Removed ``WM_SETREDRAW(FALSE)/(TRUE)`` on the top-level window during ``night::reflow()``, preventing ``DefWindowProc`` from transiently clearing ``WS_VISIBLE`` while rapid wheel ticks hit-test through to underlying apps (such as Chrome); retained flicker-free ``BeginDeferWindowPos + SWP_NOREDRAW + BackBuffer`` layout and skipped redundant editor scrollbar updates in Settings
+            - **Includes Full Security Baseline & Recent Fixes**: Settings toggle hover/animation fixes, startup silent update alerts with tray notifications, zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation, hardened updater & ``open`` checks, DPAPI vault encryption, MIT License, and GitHub Build Provenance Attestations
           - **Verification**: Checksums included in ``SHA256SUMS.txt``; verify build provenance with ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'
