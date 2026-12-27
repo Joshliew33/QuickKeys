@@ -202,7 +202,7 @@ pub struct Panel {
     path: PathBuf,
     labels: Vec<(HWND, &'static str)>,
     prefs: u32,
-    encrypted: bool,
+    pub encrypted: bool,
 }
 
 fn set(h: HWND, s: &str) {
