@@ -148,18 +148,19 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                             return false;
                         }
                     }
+                    let st = &mut *s;
                     let c = out[0] as u8;
-                    let boundary = s.boundary;
-                    s.boundary = !c.is_ascii_alphanumeric() && c != b'_';
+                    let boundary = st.boundary;
+                    st.boundary = !c.is_ascii_alphanumeric() && c != b'_';
                     let mut cached_ctx: Option<(String, String)> = None;
                     let mut found = None;
-                    for (i, o, m) in &mut s.entries {
+                    for (i, o, m) in &mut st.entries {
                         if let Some((erase, keep)) = m.feed(o, c, boundary) {
-                            let need_ctx = !o.window.is_empty() || !s.excludes.is_empty();
+                            let need_ctx = !o.window.is_empty() || !st.excludes.is_empty();
                             let allowed = if need_ctx {
                                 let (title, proc) =
                                     cached_ctx.get_or_insert_with(|| (query(h), process_name(h)));
-                                !trigger::is_excluded(proc, title, &s.excludes)
+                                !trigger::is_excluded(proc, title, &st.excludes)
                                     && o.matches_context(title, proc)
                             } else {
                                 true
@@ -173,9 +174,9 @@ unsafe extern "system" fn handle(code: i32, w: usize, l: isize) -> isize {
                         }
                     }
                     if let Some((i, n, suffix, suppress)) = found {
-                        s.window = 0;
+                        st.window = 0;
                         return PostMessageW(
-                            s.owner as HWND,
+                            st.owner as HWND,
                             FIRE,
                             (i << 16) | (n << 8) | suffix as usize,
                             h as isize,

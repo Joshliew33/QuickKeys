@@ -53,11 +53,11 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: |
-          $out = cargo test --verbose 2>&1
+          $out = cargo test --color=never --verbose 2>&1
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $err = ($out | Select-String -Pattern '^error|FAILED|panicked|-->' | Select-Object -First 20) -join ' | '
+            $err = ($out | Select-String -Pattern 'error\[|^error:|FAILED|panicked|-->' | Select-Object -First 30) -join ' || '
             Write-Output "::error title=cargo test failed::$err"
             exit $code
           }
@@ -65,11 +65,11 @@ jobs:
       - name: Run Clippy lints
         shell: pwsh
         run: |
-          $out = cargo clippy --all-targets -- -D warnings 2>&1
+          $out = cargo clippy --color=never --all-targets -- -D warnings 2>&1
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $err = ($out | Select-String -Pattern '^error|^warning|-->' | Select-Object -First 25) -join ' | '
+            $err = ($out | Select-String -Pattern 'error\[|^error:|^warning:|-->' | Select-Object -First 30) -join ' || '
             Write-Output "::error title=clippy failed::$err"
             exit $code
           }
@@ -77,11 +77,11 @@ jobs:
       - name: Build release binary
         shell: pwsh
         run: |
-          $out = cargo build --release --verbose 2>&1
+          $out = cargo build --color=never --release --verbose 2>&1
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $err = ($out | Select-String -Pattern '^error|-->' | Select-Object -First 20) -join ' | '
+            $err = ($out | Select-String -Pattern 'error\[|^error:|-->' | Select-Object -First 30) -join ' || '
             Write-Output "::error title=build failed::$err"
             exit $code
           }
