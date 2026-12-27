@@ -124,6 +124,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path stage\QuickKeys, dist | Out-Null
           Copy-Item target\release\quickkeys.exe stage\QuickKeys\QuickKeys.exe
           Copy-Item README.md stage\QuickKeys\README.md
+          Copy-Item LICENSE stage\QuickKeys\LICENSE
           Copy-Item target\release\quickkeys.exe dist\QuickKeys.exe
           $zipPath = "dist\QuickKeys-$ver-windows-x64.zip"
           Compress-Archive -Path stage\QuickKeys\* -DestinationPath $zipPath -Force

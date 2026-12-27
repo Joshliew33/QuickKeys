@@ -1,0 +1,46 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior in QuickKeys / 报告错误或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please do **not** attach personal `Data/library.dat` or `.qkeys` files containing private phrases or credentials.
+        感谢反馈！请**不要**上传包含个人隐私或敏感短语的 `Data/library.dat` 或 `.qkeys` 文件。
+  - type: input
+    id: version
+    attributes:
+      label: QuickKeys Version / 版本
+      placeholder: "e.g. v1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows Version & Display Scaling / 系统版本与缩放
+      placeholder: "e.g. Windows 11 24H2 x64, 150% DPI"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: Clearly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. Open QuickKeys...
+        2. Trigger...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context / 补充信息
+      description: Target app name, theme, language, or screenshots (with sensitive text masked).

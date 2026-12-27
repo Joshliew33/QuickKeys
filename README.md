@@ -4,7 +4,10 @@
   <p>Windows 10 / 11 x64 原生便携式快捷短语展开与全局快捷键启动器<br/>Lightweight Native Portable Text Expander & Global Hotkey Launcher for Windows 10 / 11 x64</p>
   <p>
     <a href="#简体中文">简体中文</a> ·
-    <a href="#english">English</a>
+    <a href="#english">English</a> ·
+    <a href="CHANGELOG.md">Changelog</a> ·
+    <a href="SECURITY.md">Security</a> ·
+    <a href="LICENSE">MIT License</a>
   </p>
   <p>
     <a href="https://github.com/Joshliew33/QuickKeys/actions/workflows/ci-release.yml">
@@ -13,11 +16,18 @@
     <a href="https://github.com/Joshliew33/QuickKeys/releases">
       <img src="https://img.shields.io/github/v/release/Joshliew33/QuickKeys?display_name=tag" alt="Latest Release" />
     </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/github/license/Joshliew33/QuickKeys" alt="MIT License" />
+    </a>
+    <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4" alt="Windows 10/11 x64" />
+    <a href="https://github.com/Joshliew33/QuickKeys/releases">
+      <img src="https://img.shields.io/github/downloads/Joshliew33/QuickKeys/total" alt="Downloads" />
+    </a>
   </p>
 </div>
 
 <p align="center">
-  <img src="docs/preview.jpg" alt="QuickKeys UI Preview" width="100%" />
+  <img src="docs/preview.jpg" alt="QuickKeys v1.0.0 Windows 11 UI Preview" width="100%" />
 </p>
 
 ---
@@ -25,8 +35,6 @@
 ## 简体中文
 
 **QuickKeys** 是一款使用 Rust + 原生 Win32 API 构建的 Windows 10 / 11 x64 便携式效率工具，单文件极速启动、零冗余依赖。所有数据保存在程序同目录 `Data/` 中，支持一键迁移，并内置多层桌面安全与隐私保护。
-
-> 前往 [Releases](https://github.com/Joshliew33/QuickKeys/releases) 下载 `QuickKeys-*-windows-x64.zip`，解压后双击 `QuickKeys.exe` 即可运行。升级旧版时请先退出旧程序，保留 `Data/` 文件夹并替换 `QuickKeys.exe`。数据默认便携明文存储，也可在设置中开启 **本机加密短语库 (DPAPI)**。
 
 ### 核心特性
 
@@ -65,12 +73,37 @@
 | :---: | :---: | :---: | :---: |
 | ![Obsidian](assets/dusk.svg) | ![Midnight](assets/tide.svg) | ![Velvet](assets/rose.svg) | ![Porcelain](assets/daylight.svg) |
 
+### 安装、校验与升级
+
+1. 前往 [GitHub Releases](https://github.com/Joshliew33/QuickKeys/releases) 下载 `QuickKeys-*-windows-x64.zip`（或单独的 `QuickKeys.exe`）以及 `SHA256SUMS.txt`。
+2. （推荐）使用 PowerShell 核验下载文件的 SHA-256 哈希是否与 `SHA256SUMS.txt` 一致：
+   ```powershell
+   Get-FileHash .\QuickKeys.exe -Algorithm SHA256
+   Get-Content .\SHA256SUMS.txt
+   ```
+3. 将压缩包解压至任意可写目录，双击 `QuickKeys.exe` 即可运行。
+4. **关于 Windows SmartScreen 提示**：由于开源便携版尚未购买商业 Authenticode 代码签名证书，首次运行时 Windows Defender SmartScreen 可能弹出「Windows 已保护你的电脑」提示。确认 `SHA256SUMS.txt` 校验一致后，点击「更多信息」→「仍要运行」即可。
+5. **目录结构与升级**：
+   - `Data/library.dat`：短语与规则库（默认便携明文，开启 DPAPI 后自动加密）
+   - `Data/library.ui`：界面主题、语言、缩放与窗口位置配置
+   - `Data/Backups/`：自动备份与恢复前快照
+   - **手动升级**时先退出旧版本，保留 `Data/` 文件夹并替换 `QuickKeys.exe`；也可直接在应用内「设置 → 检查更新」一键校验并升级。
+
 ### 常用快捷键
 
 - `Ctrl+Alt+Space`：在任意应用中唤出快捷搜索（可在设置中修改）
 - `Ctrl+N` / `Ctrl+S` / `Ctrl+D` / `Ctrl+F`：新建短语 / 保存 / 创建副本 / 查找
 - `Ctrl+,`：打开偏好设置
 - `Ctrl + +` / `Ctrl + -` / `Ctrl + 0`（或 `Ctrl + 滚轮`）：调整全局字号（80%–140%）
+
+### 常见问题（FAQ）
+
+- **为什么在密码管理器或系统密码弹窗中无法触发短语？**
+  QuickKeys 默认开启「敏感应用自动保护」，避免在 KeePass / 1Password / Bitwarden / Windows 凭据框中误展开或接触敏感输入。如需调整，可在「设置」中修改。
+- **开启「本机加密短语库 (DPAPI)」后如何迁移到另一台电脑？**
+  DPAPI 密文绑定当前 Windows 账户，直接复制加密后的 `Data/library.dat` 到新设备将无法解密。换机前请使用「操作 → 导出备份 (`.qkeys`)」（明文便携格式）或临时关闭本机加密后再迁移。
+- **如何彻底卸载 QuickKeys？**
+  先在设置中关闭「开机自启动」，退出程序后直接删除 QuickKeys 所在文件夹即可，不会在系统留下冗余文件。
 
 ### 本地构建
 
@@ -82,13 +115,19 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ```
 
+### 安全、反馈与开源协议
+
+- **版本记录**：查看 [CHANGELOG.md](CHANGELOG.md)
+- **问题反馈与建议**：前往 [GitHub Issues](https://github.com/Joshliew33/QuickKeys/issues)
+- **安全漏洞披露**：请勿公开提交敏感细节，参阅 [SECURITY.md](SECURITY.md)
+- **参与贡献**：参阅 [CONTRIBUTING.md](CONTRIBUTING.md)
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源
+
 ---
 
 ## English
 
 **QuickKeys** is a lightweight, native portable text expander and global hotkey launcher for Windows 10 / 11 x64 built with Rust and pure Win32 APIs. It launches instantly, requires zero runtime dependencies, stores all data locally under `Data/`, and includes layered desktop security and privacy protections.
-
-> Download `QuickKeys-*-windows-x64.zip` from [Releases](https://github.com/Joshliew33/QuickKeys/releases), extract it, and double-click `QuickKeys.exe`. When upgrading, exit the previous version and keep your `Data/` folder. Data is stored in portable plaintext by default, with optional **Windows DPAPI local encryption** available in Preferences.
 
 ### Key Features
 
@@ -121,12 +160,43 @@ cargo build --release
   - Four curated low-saturation themes—**Obsidian**, **Midnight**, **Velvet**, and **Porcelain**—plus live **Follow system theme**.
   - Instant UI language switching (**简体中文 / 繁體中文 / English**) and 80%–140% live zoom.
 
+### Themes
+
+| Obsidian | Midnight | Velvet | Porcelain |
+| :---: | :---: | :---: | :---: |
+| ![Obsidian](assets/dusk.svg) | ![Midnight](assets/tide.svg) | ![Velvet](assets/rose.svg) | ![Porcelain](assets/daylight.svg) |
+
+### Installation, Verification & Upgrade
+
+1. Download `QuickKeys-*-windows-x64.zip` (or standalone `QuickKeys.exe`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Joshliew33/QuickKeys/releases).
+2. *(Recommended)* Verify the SHA-256 checksum in PowerShell:
+   ```powershell
+   Get-FileHash .\QuickKeys.exe -Algorithm SHA256
+   Get-Content .\SHA256SUMS.txt
+   ```
+3. Extract to any writable folder and double-click `QuickKeys.exe`.
+4. **Windows SmartScreen notice**: Because the open-source binary is not signed with a commercial Authenticode certificate yet, Windows SmartScreen may prompt on first launch. After verifying the SHA-256 hash, choose **More info → Run anyway**.
+5. **Data layout & upgrading**:
+   - `Data/library.dat` — snippet & hotkey library (plaintext by default; encrypted when DPAPI is enabled)
+   - `Data/library.ui` — theme, language, zoom, and window preferences
+   - `Data/Backups/` — automatic backups and pre-restore snapshots
+   - To upgrade manually, exit the running instance, keep your `Data/` folder, and replace `QuickKeys.exe`—or use the built-in updater in **Preferences → Check for Updates**.
+
 ### Main Window Shortcuts
 
 - `Ctrl+Alt+Space`: Open Spotlight quick search from any app (customizable)
 - `Ctrl+N` / `Ctrl+S` / `Ctrl+D` / `Ctrl+F`: New snippet / Save / Duplicate / Find
 - `Ctrl+,`: Open Preferences
 - `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` (or `Ctrl + Wheel`): Zoom UI (80%–140%)
+
+### FAQ
+
+- **Why don't snippets trigger inside my password manager?**
+  **Auto-guard password apps** is enabled by default to avoid interfering with KeePass, 1Password, Bitwarden, and Windows credential prompts. You can adjust this in Preferences.
+- **How do I migrate to a new PC if DPAPI encryption is enabled?**
+  DPAPI-encrypted files are bound to the current Windows user account. Before moving to another PC, export a portable `.qkeys` backup (or temporarily disable DPAPI encryption in Preferences).
+- **How do I completely uninstall QuickKeys?**
+  Disable **Launch at startup** in Preferences, exit QuickKeys, and delete the folder.
 
 ### Build from Source
 
@@ -137,3 +207,11 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 ```
+
+### Security, Feedback & License
+
+- **Changelog**: See [CHANGELOG.md](CHANGELOG.md)
+- **Bug reports & feature requests**: Open an issue on [GitHub Issues](https://github.com/Joshliew33/QuickKeys/issues)
+- **Security disclosures**: Please follow [SECURITY.md](SECURITY.md) instead of posting details publicly
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md)
+- **License**: Released under the [MIT License](LICENSE)

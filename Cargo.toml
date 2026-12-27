@@ -2,6 +2,13 @@
 name = "quickkeys"
 version = "1.0.0"
 edition = "2024"
+description = "Lightweight native portable text expander and global hotkey launcher for Windows 10/11 x64"
+license = "MIT"
+repository = "https://github.com/Joshliew33/QuickKeys"
+homepage = "https://github.com/Joshliew33/QuickKeys"
+readme = "README.md"
+keywords = ["windows", "win32", "text-expander", "hotkey", "portable"]
+categories = ["gui", "os::windows-apis"]
 
 [dependencies]
 [target.'cfg(windows)'.dependencies]
