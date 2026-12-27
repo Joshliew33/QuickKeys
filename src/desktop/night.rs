@@ -235,6 +235,7 @@ unsafe extern "system" fn toast_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 ShowWindow(h, SW_HIDE);
                 0
             }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => 0,
             _ => DefWindowProcW(h, m, w, l),
         }
     }
