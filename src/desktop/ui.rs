@@ -148,6 +148,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 night::page_scroll(h, usize::from(((w >> 16) as i16) < 0));
                 0
             }
+            WM_MOUSEHWHEEL => 0,
             WM_SIZE => {
                 if w != SIZE_MINIMIZED as usize {
                     night::reflow(h);

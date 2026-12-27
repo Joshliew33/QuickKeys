@@ -165,6 +165,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 DestroyWindow(h);
                 return 0;
             }
+            WM_MOUSEHWHEEL => return 0,
             WM_KEYDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_MOUSEWHEEL => {
                 let mut choose = None;
                 let mut close = false;

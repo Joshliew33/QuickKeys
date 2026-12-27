@@ -322,6 +322,13 @@ fn execute(
     }
 }
 
+fn is_window_in_root(hwnd: HWND, root: HWND) -> bool {
+    if hwnd.is_null() || root.is_null() {
+        return false;
+    }
+    unsafe { hwnd == root || GetAncestor(hwnd, GA_ROOT) == root }
+}
+
 fn query(edit: HWND) -> String {
     unsafe {
         let mut buf = vec![0; GetWindowTextLengthW(edit) as usize + 1];
@@ -624,39 +631,57 @@ pub fn run(
                     continue;
                 }
             }
-            if !visible && msg.message == WM_MOUSEWHEEL && GetForegroundWindow() == owner {
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                let down = ((msg.wParam >> 16) as i16) < 0;
-                if ctrl {
-                    PostMessageW(owner, ui::EVENT, if down { 84 } else { 86 }, 0);
-                    continue;
-                }
-                let over = WindowFromPoint(msg.pt);
-                if GetDlgCtrlID(over) == 4 {
-                    let count = SendMessageW(over, LB_GETCOUNT, 0, 0) as i32;
-                    let ih = SendMessageW(over, LB_GETITEMHEIGHT, 0, 0).max(1) as i32;
-                    let mut rc = RECT::default();
-                    GetClientRect(over, &mut rc);
-                    let vis = (rc.bottom / ih).max(1);
-                    if count > vis {
-                        let top = SendMessageW(over, LB_GETTOPINDEX, 0, 0) as i32;
-                        let step = if down { 1 } else { -1 };
-                        let next = (top + step).clamp(0, (count - vis).max(0));
-                        if next != top {
-                            SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
-                            night::touch_list_scroll(owner, over);
-                            InvalidateRect(over, null(), 0);
-                        }
+            if !visible && matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+                let pt = POINT {
+                    x: (msg.lParam & 0xffff) as i16 as i32,
+                    y: ((msg.lParam >> 16) & 0xffff) as i16 as i32,
+                };
+                let over = WindowFromPoint(pt);
+                let over_own = is_window_in_root(over, owner);
+                let msg_own = is_window_in_root(msg.hwnd, owner);
+                if over_own || msg_own {
+                    if msg.message == WM_MOUSEHWHEEL || !over_own {
+                        // Consume horizontal wheel over QuickKeys, and never hijack
+                        // or retarget wheel events when cursor is outside our window.
+                        continue;
                     }
-                    continue;
-                }
-                if !matches!(GetDlgCtrlID(over), 7 | 95)
-                    || GetWindowLongW(over, GWL_STYLE) as u32 & WS_VSCROLL == 0
-                {
+                    let delta = (msg.wParam >> 16) as i16;
+                    if delta == 0 {
+                        continue;
+                    }
+                    let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+                    let down = delta < 0;
+                    if ctrl {
+                        PostMessageW(owner, ui::EVENT, if down { 84 } else { 86 }, 0);
+                        continue;
+                    }
+                    if GetDlgCtrlID(over) == 4 {
+                        let count = SendMessageW(over, LB_GETCOUNT, 0, 0) as i32;
+                        let ih = SendMessageW(over, LB_GETITEMHEIGHT, 0, 0).max(1) as i32;
+                        let mut rc = RECT::default();
+                        GetClientRect(over, &mut rc);
+                        let vis = (rc.bottom / ih).max(1);
+                        if count > vis {
+                            let top = SendMessageW(over, LB_GETTOPINDEX, 0, 0) as i32;
+                            let step = if down { 1 } else { -1 };
+                            let next = (top + step).clamp(0, (count - vis).max(0));
+                            if next != top {
+                                SendMessageW(over, LB_SETTOPINDEX, next as usize, 0);
+                                night::touch_list_scroll(owner, over);
+                                InvalidateRect(over, null(), 0);
+                            }
+                        }
+                        continue;
+                    }
+                    if matches!(GetDlgCtrlID(over), 7 | 95)
+                        && GetWindowLongW(over, GWL_STYLE) as u32 & WS_VSCROLL != 0
+                    {
+                        SendMessageW(over, WM_MOUSEWHEEL, msg.wParam, msg.lParam);
+                        continue;
+                    }
                     night::page_scroll(owner, usize::from(down));
                     continue;
                 }
-                msg.hwnd = over;
             }
             if !visible
                 && panel.capture == 0
@@ -698,18 +723,22 @@ pub fn run(
                     (msg.lParam >> 16) as i16 as i32,
                 );
             }
-            if visible && msg.message == WM_MOUSEWHEEL {
-                let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
-                let end = (SendMessageW(list, LB_GETCOUNT, 0, 0) - 4).max(0);
-                let delta = (msg.wParam >> 16) as i16;
-                SendMessageW(
-                    list,
-                    LB_SETTOPINDEX,
-                    (top - delta.signum() as isize).clamp(0, end) as usize,
-                    0,
-                );
-                night::touch_list_scroll(owner, list);
-                InvalidateRect(list, null(), 0);
+            if visible && matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+                if msg.message == WM_MOUSEWHEEL {
+                    let delta = (msg.wParam >> 16) as i16;
+                    if delta != 0 {
+                        let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
+                        let end = (SendMessageW(list, LB_GETCOUNT, 0, 0) - 4).max(0);
+                        SendMessageW(
+                            list,
+                            LB_SETTOPINDEX,
+                            (top - delta.signum() as isize).clamp(0, end) as usize,
+                            0,
+                        );
+                        night::touch_list_scroll(owner, list);
+                        InvalidateRect(list, null(), 0);
+                    }
+                }
                 continue;
             }
             if msg.message == ui::RECREATE {
