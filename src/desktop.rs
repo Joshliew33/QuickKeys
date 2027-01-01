@@ -132,6 +132,13 @@ fn same_target_app(target: HWND, target_proc: &str) -> bool {
         if fg == target {
             return true;
         }
+        let mut target_pid = 0u32;
+        let mut fg_pid = 0u32;
+        GetWindowThreadProcessId(target, &mut target_pid);
+        GetWindowThreadProcessId(fg, &mut fg_pid);
+        if target_pid != 0 && target_pid == fg_pid {
+            return true;
+        }
         !target_proc.is_empty() && typing::process_name(fg) == target_proc
     }
 }
@@ -461,7 +468,7 @@ fn execute(
                                     ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
                                     return false;
                                 }
-                                pump_sleep(240);
+                                pump_sleep(320);
                                 if !same_target_app(target, &proc_name) {
                                     break;
                                 }
@@ -470,7 +477,7 @@ fn execute(
                                     return false;
                                 }
                                 if has_more {
-                                    pump_sleep(260);
+                                    pump_sleep(350);
                                 }
                             }
                             trigger::SendStep::Text(t) => {
@@ -988,13 +995,40 @@ pub fn run(
                 continue;
             }
             if panel.capture != 0 {
-                if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                let mod_bit = |vk: u16| -> u16 {
+                    match vk {
+                        17 | 162 | 163 => 2,
+                        18 | 164 | 165 => 1,
+                        16 | 160 | 161 => 4,
+                        91 | 92 => 8,
+                        _ => 0,
+                    }
+                };
+                if matches!(msg.message, WM_KEYUP | WM_SYSKEYUP) {
                     let v = msg.wParam as u16;
-                    if matches!(v, 16..=18 | 91 | 92 | 160..=165) {
+                    let mb = mod_bit(v);
+                    if mb != 0 {
+                        let mut mods = 0u16;
+                        for (vk, bit) in [
+                            (VK_CONTROL, 2),
+                            (VK_MENU, 1),
+                            (VK_SHIFT, 4),
+                            (VK_LWIN, 8),
+                            (VK_RWIN, 8),
+                        ] {
+                            if GetKeyState(vk as i32) < 0 {
+                                mods |= bit;
+                            }
+                        }
+                        mods &= !mb;
+                        panel.show_capture_preview(mods);
                         continue;
                     }
-                    let mut k = v;
-                    for (vk, m) in [
+                }
+                if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                    let v = msg.wParam as u16;
+                    let mut mods = 0u16;
+                    for (vk, bit) in [
                         (VK_CONTROL, 2),
                         (VK_MENU, 1),
                         (VK_SHIFT, 4),
@@ -1002,31 +1036,59 @@ pub fn run(
                         (VK_RWIN, 8),
                     ] {
                         if GetKeyState(vk as i32) < 0 {
-                            k |= m << 8
+                            mods |= bit;
                         }
                     }
+                    let mb = mod_bit(v);
+                    if mb != 0 {
+                        panel.show_capture_preview(mods | mb);
+                        continue;
+                    }
+                    let k = v | (mods << 8);
                     if v == VK_ESCAPE {
                         panel.capture = 0;
                         panel.buttons();
                         night::set_capture(0);
-                    } else if v == VK_BACK || keys::valid(k) {
-                        if let Err(e) = panel.record((v != VK_BACK).then_some(k), &rules) {
+                        night::toast(owner, crate::lang::tr("已取消快捷键设置。"), false);
+                    } else if v == VK_BACK || v == VK_DELETE || keys::valid(k) {
+                        let clear = v == VK_BACK || v == VK_DELETE;
+                        if let Err(e) = panel.record((!clear).then_some(k), &rules) {
                             night::toast(owner, &e, true);
                         }
                     } else {
+                        let hint = if v == VK_F12 {
+                            crate::lang::tr("F12 为 Windows 系统保留键，请改用 F1–F11 或组合键。")
+                        } else if mods == 0 {
+                            crate::lang::tr(
+                                "单个按键容易误触，请搭配 Ctrl / Alt / Shift（如 Alt+1），或直接按 F1–F11。",
+                            )
+                        } else {
+                            crate::lang::tr(
+                                "暂不支持该按键，请使用 F1–F11 或 Ctrl / Alt / Shift + 字母/数字/空格。",
+                            )
+                        };
+                        night::toast(owner, hint, true);
                         continue;
                     }
                     bind(&panel, &rules);
                     continue;
                 }
-                if msg.message == ui::EVENT
+                let is_user_cmd = msg.message == ui::EVENT
+                    && (msg.wParam >> 16) == 0
+                    && !matches!(msg.wParam & 65535, 94 | 123 | 125 | 126 | 127);
+                if is_user_cmd
                     || msg.message == WM_ACTIVATEAPP
                     || GetForegroundWindow() != owner
                 {
+                    let same_btn = is_user_cmd && (msg.wParam & 65535) == panel.capture;
                     panel.capture = 0;
                     panel.buttons();
                     night::set_capture(0);
                     bind(&panel, &rules);
+                    if same_btn {
+                        night::toast(owner, crate::lang::tr("已取消快捷键设置。"), false);
+                        continue;
+                    }
                 }
             }
             if msg.message == typing::FIRE {

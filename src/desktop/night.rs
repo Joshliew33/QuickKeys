@@ -1624,6 +1624,7 @@ impl Canvas {
             6 | 8..=10
                 | 20
                 | 26
+                | 27
                 | 30..=39
                 | 40
                 | 41
@@ -1746,7 +1747,7 @@ impl Canvas {
                 },
             ),
             6 | 69 | 15 if capturing => (blend(bg, c.accent, 0.24), c.accent),
-            6 | 69 => (
+            6 | 27 | 69 => (
                 blend(c.well, c.accent, 0.11),
                 if c.light {
                     c.accent
@@ -1794,7 +1795,7 @@ impl Canvas {
 
         let border = if capturing || focus {
             c.accent
-        } else if (tab && active) || matches!(id, 6 | 15 | 69 | 2 | 17 | 42 | 129) {
+        } else if (tab && active) || matches!(id, 6 | 15 | 27 | 69 | 2 | 17 | 42 | 129) {
             blend(fill, c.line, 0.72)
         } else if matches!(id, 8 | 9 | 46 | 47 | 10 | 40 | 41 | 45) {
             blend(fill, c.line, 0.35)
@@ -2314,6 +2315,7 @@ pub fn hover(win: HWND, h: HWND) {
                 1 | 2
                     | 6
                     | 8..=17
+                    | 27
                     | 40..=49
                     | 50
                     | 51

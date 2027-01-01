@@ -8,7 +8,19 @@ pub fn valid(k: u16) -> bool {
             || (m != 0
                 && ((v.is_ascii_digit() || v.is_ascii_uppercase())
                     || v == 32
+                    || (96..=105).contains(&v)
                     || (124..=135).contains(&v))))
+}
+
+#[cfg(any(windows, test))]
+pub fn modifier_prefix(mods: u16) -> String {
+    let mut out = String::new();
+    for (mask, name) in [(2, "Ctrl+"), (1, "Alt+"), (4, "Shift+"), (8, "Win+")] {
+        if mods & mask != 0 {
+            out.push_str(name);
+        }
+    }
+    out
 }
 
 pub fn decode(s: &str) -> Option<u16> {
@@ -29,6 +41,7 @@ pub fn label(k: u16) -> String {
     let v = k as u8;
     match v {
         32 => out.push_str(crate::lang::tr("空格")),
+        96..=105 => out.push_str(&format!("Num{}", v - 96)),
         112..=135 => out.push_str(&format!("F{}", v - 111)),
         _ => out.push(v as char),
     }
@@ -141,6 +154,11 @@ mod tests {
         assert!(!valid(65));
         assert!(!valid(0x37b));
         assert!(valid(0x820));
+        assert!(valid(0x361));
+        assert!(!valid(0x61));
+        assert_eq!(label(0x361), "Ctrl+Alt+Num1");
+        assert_eq!(modifier_prefix(0), "");
+        assert_eq!(modifier_prefix(3), "Ctrl+Alt+");
     }
 
     #[test]

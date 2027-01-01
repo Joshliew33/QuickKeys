@@ -243,6 +243,7 @@ pub struct Panel {
     index: Option<usize>,
     group_filter: String,
     cached_groups: Vec<String>,
+    cached_hotkeys: Vec<u16>,
     data: String,
     path: PathBuf,
     labels: Vec<(HWND, &'static str)>,
@@ -489,7 +490,8 @@ impl Panel {
             );
             let kind = add(99, w!("STATIC"), "", 360, 22, 160, 36, 0);
             let name = field(5, 372, 120, 318);
-            let key = button(6, "未设置", 724, 113, 240);
+            let key = button(6, "未设置", 724, 113, 200);
+            button(27, "▾", 930, 113, 34);
             button(20, "启用此条", 844, 471, 120);
             button(26, "自动回车发送", 360, 512, 118);
             let f_trig = field(21, 372, 424, 188);
@@ -597,6 +599,7 @@ impl Panel {
                 index: None,
                 group_filter: String::new(),
                 cached_groups: Vec::new(),
+                cached_hotkeys: Vec::new(),
                 data,
                 path,
             };
@@ -758,7 +761,7 @@ impl Panel {
             &self
                 .shortcut
                 .map(keys::label)
-                .unwrap_or(crate::lang::tr("录制快捷键").into()),
+                .unwrap_or(crate::lang::tr("点击设置快捷键").into()),
         );
         set(
             self.ctrl(15),
@@ -776,7 +779,7 @@ impl Panel {
                     2 => format!("Pause   {}", keys::label(k)),
                     _ => format!("暂停键   {}", keys::label(k)),
                 },
-                None => crate::lang::tr("设置暂停快捷键").to_owned(),
+                None => crate::lang::tr("点击设置暂停键").to_owned(),
             },
         );
         set(
@@ -817,6 +820,49 @@ impl Panel {
         Ok(())
     }
 
+    pub fn show_capture_preview(&self, mods: u16) {
+        if self.capture == 0 {
+            return;
+        }
+        let text = if mods == 0 {
+            crate::lang::tr("请直接按键…").to_owned()
+        } else {
+            format!("{}…", keys::modifier_prefix(mods))
+        };
+        let ctrl = self.ctrl(self.capture as i32);
+        set(ctrl, &text);
+        unsafe {
+            InvalidateRect(ctrl, null(), 0);
+        }
+    }
+
+    fn recommended_hotkeys(&self, rules: &[Rule]) -> Vec<u16> {
+        let is_available = |k: u16| -> bool {
+            k != self.launcher
+                && self.pause_key != Some(k)
+                && !rules
+                    .iter()
+                    .enumerate()
+                    .any(|(i, r)| Some(i) != self.index && r.key == Some(k))
+        };
+        const SINGLE_KEYS: [u16; 6] = [0x0075, 0x0076, 0x0077, 0x0078, 0x0071, 0x0073];
+        const COMBO_KEYS: [u16; 10] = [
+            0x0131, 0x0132, 0x0133, 0x0134, 0x0151, 0x0331, 0x0332, 0x0333, 0x0351, 0x0357,
+        ];
+        let mut out: Vec<u16> = SINGLE_KEYS
+            .into_iter()
+            .filter(|&k| is_available(k))
+            .take(4)
+            .collect();
+        out.extend(
+            COMBO_KEYS
+                .into_iter()
+                .filter(|&k| is_available(k))
+                .take(4),
+        );
+        out
+    }
+
     pub fn record(&mut self, k: Option<u16>, rules: &[Rule]) -> Result<(), String> {
         let mode = std::mem::take(&mut self.capture);
         night::set_capture(0);
@@ -842,11 +888,32 @@ impl Panel {
         } else if mode == 69 {
             self.persist(keys::update_ext(&self.data, self.on, self.launcher, k))?;
             self.pause_key = k;
-            night::toast(self.win, crate::lang::tr("暂停快捷键已更新。"), false);
+            night::toast(
+                self.win,
+                if k.is_some() {
+                    crate::lang::tr("暂停快捷键已更新。")
+                } else {
+                    crate::lang::tr("已清除暂停快捷键。")
+                },
+                false,
+            );
         } else {
             self.shortcut = k;
             self.stats();
             set(self.status, crate::lang::tr("点击保存后生效。"));
+            if let Some(key) = k {
+                night::toast(
+                    self.win,
+                    &match crate::lang::index() {
+                        1 => format!("已設為 {}，點擊「保存」生效。", keys::label(key)),
+                        2 => format!("Hotkey set to {}. Click Save to apply.", keys::label(key)),
+                        _ => format!("已设为 {}，点击「保存」生效。", keys::label(key)),
+                    },
+                    false,
+                );
+            } else {
+                night::toast(self.win, crate::lang::tr("已清除快捷键，点击「保存」生效。"), false);
+            }
         }
         self.buttons();
         Ok(())
@@ -959,7 +1026,10 @@ impl Panel {
             return Err(crate::lang::tr("请先填写内容").into());
         }
         if self.mode == RuleKind::Open && body.contains('\n') {
-            return Err(crate::lang::tr("请只填写一个路径或网址").into());
+            return Err(crate::lang::tr(
+                "「文件或网址」仅支持单个路径；如需发送多个文件和文字，请点击左侧纸飞机图标新建「发送文件」。",
+            )
+            .into());
         }
         if self.mode == RuleKind::SendFile {
             let steps = trigger::parse_sendfile_steps(&body);
@@ -1071,7 +1141,20 @@ impl Panel {
         }
         if matches!(
             id,
-            1 | 2 | 4..=12 | 17 | 20..=23 | 26 | 30..=39 | 42 | 45..=47 | 61 | 64 | 129
+            1 | 2
+                | 4
+                | 5
+                | 7..=12
+                | 17
+                | 20..=23
+                | 26
+                | 30..=39
+                | 42
+                | 45..=47
+                | 61
+                | 64
+                | 129
+                | 261..=290
         ) || code == EN_CHANGE as usize
         {
             unsafe {
@@ -1574,17 +1657,82 @@ impl Panel {
                         return self.event(12, rules);
                     }
                 }
+                27 => {
+                    self.cached_hotkeys = self.recommended_hotkeys(rules);
+                    let mut items = vec![
+                        (
+                            260,
+                            8,
+                            crate::lang::tr("键盘按一下设置…").to_owned(),
+                            false,
+                            false,
+                        ),
+                        (0, 0, String::new(), false, false),
+                    ];
+                    for (idx, &k) in self.cached_hotkeys.iter().enumerate() {
+                        let label = if (k >> 8) == 0 {
+                            format!("{}  ·  {}", keys::label(k), crate::lang::tr("单键直按"))
+                        } else {
+                            keys::label(k)
+                        };
+                        items.push((262 + idx, 8, label, self.shortcut == Some(k), false));
+                    }
+                    items.push((0, 0, String::new(), false, false));
+                    items.push((
+                        261,
+                        13,
+                        crate::lang::tr("清除快捷键").to_owned(),
+                        false,
+                        self.shortcut.is_none(),
+                    ));
+                    night::flyout::show_custom(
+                        self.win,
+                        27,
+                        crate::lang::tr("快速选择快捷键"),
+                        items,
+                    );
+                }
+                260 => return self.event(6, rules),
+                261 => {
+                    self.shortcut = None;
+                    self.buttons();
+                    self.stats();
+                    set(self.status, crate::lang::tr("点击保存后生效。"));
+                    night::toast(
+                        self.win,
+                        crate::lang::tr("已清除快捷键，点击「保存」生效。"),
+                        false,
+                    );
+                }
+                262..=290 => {
+                    if let Some(&k) = self.cached_hotkeys.get(id - 262) {
+                        self.shortcut = Some(k);
+                        self.buttons();
+                        self.stats();
+                        set(self.status, crate::lang::tr("点击保存后生效。"));
+                        night::toast(
+                            self.win,
+                            &match crate::lang::index() {
+                                1 => format!("已設為 {}，點擊「保存」生效。", keys::label(k)),
+                                2 => format!("Hotkey set to {}. Click Save to apply.", keys::label(k)),
+                                _ => format!("已设为 {}，点击「保存」生效。", keys::label(k)),
+                            },
+                            false,
+                        );
+                    }
+                }
                 6 | 15 | 69 => {
                     if id == 15 || id == 69 {
                         night::page_scroll(self.win, 7);
                     }
                     self.capture = id;
                     night::set_capture(id);
-                    set(self.ctrl(id as i32), crate::lang::tr("请按组合键…"));
-                    set(
-                        self.status,
-                        crate::lang::tr("按组合键或 F1–F11，Esc 取消，退格清除。"),
+                    set(self.ctrl(id as i32), crate::lang::tr("请直接按键…"));
+                    let guide = crate::lang::tr(
+                        "请直接按下快捷键（支持 F1–F11 或 Ctrl/Alt/Shift + 字母/数字）；Esc 取消，退格/Del 清除",
                     );
+                    set(self.status, guide);
+                    night::toast(self.win, guide, false);
                     InvalidateRect(self.ctrl(id as i32), null(), 1);
                     return Ok(true);
                 }
@@ -1864,6 +2012,7 @@ impl Panel {
                                     .collect()
                             };
                             if !selected.is_empty() {
+                                let count = selected.len();
                                 let existing = query(self.body);
                                 let mut next = existing.trim_end_matches(['\r', '\n']).to_owned();
                                 for p in selected {
@@ -1874,9 +2023,28 @@ impl Panel {
                                 }
                                 set(self.body, &next);
                                 night::scroll(self.body);
+                                self.stats();
+                                self.refresh(rules);
+                                set(
+                                    self.status,
+                                    crate::lang::tr(
+                                        "可继续添加文件或换行写附带文字，点击「保存」生效。",
+                                    ),
+                                );
+                                night::toast(
+                                    self.win,
+                                    &match crate::lang::index() {
+                                        1 => format!("已新增 {count} 個檔案，點擊「保存」生效。"),
+                                        2 => format!("Added {count} file(s). Click Save to apply."),
+                                        _ => format!("已添加 {count} 个文件，点击「保存」生效。"),
+                                    },
+                                    false,
+                                );
                             }
                         } else {
                             SetWindowTextW(self.body, buf.as_ptr());
+                            self.stats();
+                            self.refresh(rules);
                         }
                     }
                 }
