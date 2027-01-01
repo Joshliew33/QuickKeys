@@ -98,24 +98,29 @@ impl Scene {
         self.put(87, left + 180, top, 42, 38);
         y += h + 20;
 
-        self.text(crate::lang::tr("窗口与安全"), x, y, w, 17);
-        y += 34;
-        let toggles = [52, 53, 54, 55, 56, 58, 66, 67, 68, 78, 119, 128, 57];
         let cols = if small { 1 } else { 2 };
-        let rows = (toggles.len() as i32 + cols - 1) / cols;
-        self.cards.push([x, y, w, rows * 44 + 16]);
-        for (i, id) in toggles.into_iter().enumerate() {
-            let i = i as i32;
-            let col = (w - 20) / cols;
-            self.put(
-                id,
-                x + 10 + (i % cols) * col,
-                y + 8 + i / cols * 44,
-                col - 4,
-                38,
-            );
-        }
-        y += rows * 44 + 34;
+        let mut add_toggle_group = |title: &'static str, ids: &[i32]| {
+            self.text(title, x, y, w, 17);
+            y += 32;
+            let rows = (ids.len() as i32 + cols - 1) / cols;
+            self.cards.push([x, y, w, rows * 44 + 16]);
+            let col_w = (w - 20) / cols;
+            for (i, &id) in ids.iter().enumerate() {
+                let i = i as i32;
+                self.put(
+                    id,
+                    x + 10 + (i % cols) * col_w,
+                    y + 8 + i / cols * 44,
+                    col_w - 4,
+                    38,
+                );
+            }
+            y += rows * 44 + 34;
+        };
+
+        add_toggle_group(crate::lang::tr("界面与窗口"), &[52, 66, 55, 54, 53, 57]);
+        add_toggle_group(crate::lang::tr("输入与系统"), &[56, 58, 67, 68]);
+        add_toggle_group(crate::lang::tr("隐私与安全"), &[78, 119, 128]);
 
         self.text(crate::lang::tr("全局快捷键与排除应用"), x, y, w, 17);
         y += 34;

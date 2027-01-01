@@ -11,6 +11,7 @@ All notable changes to **QuickKeys** are documented in this file.
 
 ### Added
 - **Simpler hotkey setup & one-click `▾` picker**: Added real-time modifier key preview while holding `Ctrl` / `Alt` / `Shift` / `Win`, plain-language warnings when pressing unsupported keys (single letters/digits or `F12`), `Delete` key clearing, `Num0–Num9` combo support, and a compact `▾` dropdown beside the hotkey button to pick unused recommended keys (`F6–F9`, `Alt+1–4`, `Ctrl+Alt+1–3`, etc.) or clear with one click.
+- **Categorized Preferences cards & hover tooltips**: Split the mixed settings card into three clear groups (**Window & Display / 界面与窗口**, **Input & System / 输入与系统**, **Privacy & Security / 隐私与安全**), and added native rounded hover tooltips explaining every settings switch, sidebar action button, and rule toggle in plain language.
 
 ## [1.0.5] - 2027-01-01
 

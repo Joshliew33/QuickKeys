@@ -94,6 +94,9 @@ thread_local! {
     static POPUP_META: RefCell<(usize, String, String)> = const { RefCell::new((0, String::new(), String::new())) };
     static TOAST_WIN: Cell<usize> = const { Cell::new(0) };
     static TOAST_DATA: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) };
+    static TIP_WIN: Cell<usize> = const { Cell::new(0) };
+    static TIP_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    static TIP_TARGET: Cell<usize> = const { Cell::new(0) };
     static VIEW: Cell<layout::View> = Cell::new(layout::View::default());
     static OFFSET: Cell<i32> = const { Cell::new(0) };
     static MAX_SCROLL: Cell<i32> = const { Cell::new(0) };
@@ -310,6 +313,260 @@ pub fn toast(win: HWND, text: &str, warn: bool) {
         );
         InvalidateRect(h, null(), 0);
         SetTimer(h, 1, 2400, None);
+    }
+}
+
+fn tooltip_for(id: i32) -> Option<&'static str> {
+    let s = match id {
+        52 => "开启开关滑动、按钮悬停等流畅过渡动画；关闭后界面切换更直接省资源。",
+        66 => "自动跟随 Windows 系统的浅色 / 深色模式切换主题。",
+        55 => "单独加大正文输入框的字号，编辑较长内容时更清晰。",
+        54 => "让 QuickKeys 主窗口始终显示在其他软件窗口最前面。",
+        53 => "下次打开主窗口时自动恢复上次调整好的窗口大小。",
+        57 => "一键将主窗口尺寸恢复为默认大小。",
+        56 => "新建短语时默认采用「剪贴板粘贴」方式发送，速度快且不易受输入法影响。",
+        58 => "新建短语或发送文件时默认开启：粘贴发送后自动还原你原来剪贴板里的文字。",
+        67 => "启动 QuickKeys 时直接收起到右下角系统托盘，不主动弹出主窗口。",
+        68 => "登录 Windows 时自动在后台启动 QuickKeys。",
+        78 => "进入密码管理器（如 KeePass、1Password、Bitwarden）或系统密码框时自动暂停监控与输入。",
+        119 => "使用当前 Windows 账户加密本地短语库与自动备份，其他账户或电脑无法直接查看。",
+        128 => "通过快捷键启动 .exe、脚本或外部协议前弹窗二次确认；关闭后直接启动。",
+        120 => "启动 5 秒后静默检查一次新版本并提醒（不会自动下载）；关闭后完全离线运行。",
+        1 => "新建快捷短语：设置快捷键或触发串，一键输出常用文字。",
+        129 => "新建「发送文件」：按快捷键向微信、QQ 等聊天窗口依次发送多个文件和文字。",
+        2 => "新建「文件或网址」：按快捷键直接打开单个本地文件、软件或网页。",
+        27 => "快速挑选未占用的常用快捷键，或一键清除当前快捷键。",
+        26 => "发送文件和文字时，每粘贴一项后自动按回车发送；关闭则只粘贴不回车。",
+        30 => "输完触发串最后一个字符立刻展开，不需要再按空格或回车。",
+        31 => "触发串严格区分英文字母大小写。",
+        32 => "执行前先弹窗询问，点「是」后才会发送或打开。",
+        33 => "非立即触发时，展开后自动删掉触发末尾输入的空格或标点。",
+        34 => "紧跟在其他字母或数字后面输入触发串也能生效，无需前面留空格。",
+        35 => "通过剪贴板 Ctrl+V 粘贴发送，适合长文本或防输入法错乱。",
+        36 => "展开短语时保留刚输入的触发串，不自动退格删除。",
+        37 => "不解析 {date}、{time}、{clipboard} 等变量，按原文原样发送。",
+        38 => "粘贴发送完成后，自动把剪贴板恢复成你原本复制的内容。",
+        39 => "键盘输入换行时改发 Shift+Enter，避免在聊天软件里提前发出去。",
+        _ => return None,
+    };
+    Some(crate::lang::tr(s))
+}
+
+unsafe extern "system" fn tip_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    unsafe {
+        match m {
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(h, &mut ps);
+                if !dc.is_null() {
+                    let mut r = RECT::default();
+                    GetClientRect(h, &mut r);
+                    let c = colors();
+                    let fill = if c.light {
+                        0x1c202b
+                    } else {
+                        blend(c.card, c.accent, 0.1)
+                    };
+                    let border = if c.light {
+                        0x2e3546
+                    } else {
+                        blend(c.line, c.accent, 0.45)
+                    };
+                    let pad_x = px(12);
+                    let pad_y = px(8);
+                    TIP_TEXT.with(|t| {
+                        let msg = t.borrow();
+                        let draw = |hdc: HDC| {
+                            let canvas = Canvas(hdc);
+                            canvas.solid([0, 0, r.right, r.bottom], fill);
+                            canvas.aa_rect(
+                                [0, 0, r.right, r.bottom],
+                                fill,
+                                fill,
+                                border,
+                                px(8) as f32,
+                            );
+                            let old = SelectObject(hdc, font(13));
+                            SetTextColor(hdc, rgb(0xf4f6ff));
+                            SetBkMode(hdc, TRANSPARENT as i32);
+                            let mut tr = RECT {
+                                left: pad_x,
+                                top: pad_y,
+                                right: (r.right - pad_x).max(pad_x + 1),
+                                bottom: (r.bottom - pad_y).max(pad_y + 1),
+                            };
+                            DrawTextW(
+                                hdc,
+                                wide(&msg).as_ptr(),
+                                -1,
+                                &mut tr,
+                                DT_WORDBREAK | DT_NOPREFIX,
+                            );
+                            SelectObject(hdc, old);
+                        };
+                        if let Some(buf) = BackBuffer::new(dc, 0, 0, r.right, r.bottom) {
+                            draw(buf.dc());
+                        } else {
+                            draw(dc);
+                        }
+                    });
+                }
+                EndPaint(h, &ps);
+                0
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => 0,
+            _ => DefWindowProcW(h, m, w, l),
+        }
+    }
+}
+
+pub fn hide_tip(owner: HWND) {
+    TIP_TARGET.set(0);
+    unsafe {
+        if !owner.is_null() {
+            KillTimer(owner, 88);
+            KillTimer(owner, 89);
+        }
+        let h = TIP_WIN.get() as HWND;
+        if !h.is_null() && IsWindow(h) != 0 {
+            ShowWindow(h, SW_HIDE);
+        }
+    }
+}
+
+pub fn tip_hover(owner: HWND, h: HWND) {
+    unsafe {
+        let valid = !h.is_null()
+            && GetParent(h) == owner
+            && CAPTURE_ID.get() == 0
+            && tooltip_for(GetDlgCtrlID(h)).is_some();
+        let next = if valid { h as usize } else { 0 };
+        if TIP_TARGET.get() == next {
+            return;
+        }
+        hide_tip(owner);
+        if next != 0 {
+            TIP_TARGET.set(next);
+            SetTimer(owner, 88, 280, None);
+        }
+    }
+}
+
+fn show_active_tip(owner: HWND) {
+    unsafe {
+        let target = TIP_TARGET.get() as HWND;
+        if target.is_null()
+            || IsWindow(target) == 0
+            || IsWindowVisible(owner) == 0
+            || IsWindowVisible(target) == 0
+            || CAPTURE_ID.get() != 0
+        {
+            hide_tip(owner);
+            return;
+        }
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt);
+        if WindowFromPoint(pt) != target {
+            hide_tip(owner);
+            return;
+        }
+        let Some(text) = tooltip_for(GetDlgCtrlID(target)) else {
+            hide_tip(owner);
+            return;
+        };
+        TIP_TEXT.with(|t| *t.borrow_mut() = text.to_owned());
+
+        let mut h = TIP_WIN.get() as HWND;
+        if h.is_null() || IsWindow(h) == 0 {
+            let class = w!("QuickKeysTip");
+            let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null());
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(tip_proc),
+                hInstance: instance,
+                lpszClassName: class,
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                ..Default::default()
+            });
+            h = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                class,
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                200,
+                40,
+                owner,
+                null_mut(),
+                instance,
+                null(),
+            );
+            if h.is_null() {
+                return;
+            }
+            TIP_WIN.set(h as usize);
+        }
+        let dark: u32 = 1;
+        let round: u32 = 2; // DWMWCP_ROUND
+        let border = rgb(blend(colors().line, colors().accent, 0.45));
+        for (attr, val) in [(20, dark), (33, round), (34, border)] {
+            DwmSetWindowAttribute(h, attr, (&val as *const u32).cast(), 4);
+        }
+
+        let mut mon = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST), &mut mon);
+        let work = mon.rcWork;
+
+        let pad_x = px(12);
+        let pad_y = px(8);
+        let max_text_w = px(320).min((work.right - work.left - px(48)).max(px(180)));
+        let mut calc = RECT {
+            left: 0,
+            top: 0,
+            right: max_text_w,
+            bottom: 0,
+        };
+        let dc = GetDC(h);
+        if !dc.is_null() {
+            let old = SelectObject(dc, font(13));
+            DrawTextW(
+                dc,
+                wide(text).as_ptr(),
+                -1,
+                &mut calc,
+                DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
+            );
+            SelectObject(dc, old);
+            ReleaseDC(h, dc);
+        }
+        let tw = (calc.right - calc.left).clamp(px(120), max_text_w) + pad_x * 2;
+        let th = (calc.bottom - calc.top).max(px(18)) + pad_y * 2;
+
+        let mut cr = RECT::default();
+        GetWindowRect(target, &mut cr);
+        let tx = (cr.left + px(4)).clamp(work.left + px(8), (work.right - tw - px(8)).max(work.left));
+        let below = cr.bottom + px(6);
+        let above = cr.top - th - px(6);
+        let ty = if below + th <= work.bottom - px(8) {
+            below
+        } else {
+            above.max(work.top + px(8))
+        };
+        SetWindowPos(
+            h,
+            HWND_TOPMOST,
+            tx,
+            ty,
+            tw,
+            th,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        InvalidateRect(h, null(), 0);
+        SetTimer(owner, 89, 450, None);
     }
 }
 
@@ -1963,6 +2220,23 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 }
                 Some(0)
             }
+            WM_TIMER if w == 88 && !popup => {
+                KillTimer(h, 88);
+                show_active_tip(h);
+                Some(0)
+            }
+            WM_TIMER if w == 89 && !popup => {
+                let target = TIP_TARGET.get() as HWND;
+                let mut pt = POINT::default();
+                GetCursorPos(&mut pt);
+                if target.is_null()
+                    || IsWindowVisible(h) == 0
+                    || WindowFromPoint(pt) != target
+                {
+                    hide_tip(h);
+                }
+                Some(0)
+            }
             WM_COMMAND if !popup && matches!(w >> 16, 0x100 | 0x200) => {
                 InvalidateRect(h, null(), 0);
                 None
@@ -2118,6 +2392,7 @@ pub fn settings() -> bool {
 }
 
 pub fn update(win: HWND, f: impl FnOnce(&mut layout::View), reset: bool) {
+    hide_tip(win);
     let mut v = VIEW.get();
     f(&mut v);
     VIEW.set(v);
@@ -2143,6 +2418,7 @@ pub fn narrow(win: HWND) -> bool {
 }
 
 pub fn page_scroll(win: HWND, command: usize) {
+    hide_tip(win);
     unsafe {
         let max_pos = MAX_SCROLL.get();
         if max_pos == 0 && OFFSET.get() == 0 {

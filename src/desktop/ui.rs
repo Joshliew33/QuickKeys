@@ -86,6 +86,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             return 0;
         }
         if m == WM_ACTIVATEAPP && w == 0 {
+            night::hide_tip(h);
             PostMessageW(h, WM_APP + 5, 0, 0);
         }
         if let Some(v) = night::paint(h, m, w, l, false) {

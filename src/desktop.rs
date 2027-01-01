@@ -962,11 +962,20 @@ pub fn run(
             }
             if msg.message == WM_MOUSEMOVE {
                 night::hover(owner, msg.hwnd);
+                if !visible {
+                    night::tip_hover(owner, msg.hwnd);
+                }
                 night::list_hover(
                     if visible { list } else { panel.list_hwnd() },
                     msg.hwnd,
                     (msg.lParam >> 16) as i16 as i32,
                 );
+            }
+            if matches!(
+                msg.message,
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN
+            ) {
+                night::hide_tip(owner);
             }
             if visible && matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
                 if msg.message == WM_MOUSEWHEEL {
