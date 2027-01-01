@@ -404,6 +404,38 @@ pub fn tr(s: &'static str) -> &'static str {
             "已關閉啓動時自動檢查更新。",
             "Startup update check disabled.",
         ],
+        "启动程序前安全确认" => [
+            "啓動程式前安全確認",
+            "Confirm before launching apps",
+        ],
+        "已启用启动程序前安全确认。" => [
+            "已啓用啓動程式前安全確認。",
+            "Security confirmation before launching apps enabled.",
+        ],
+        "已关闭启动程序前安全确认。" => [
+            "已關閉啓動程式前安全確認。",
+            "Security confirmation before launching apps disabled.",
+        ],
+        "发送文件" => ["傳送檔案", "Send files"],
+        "自动回车发送" => ["自動回車傳送", "Auto-Enter"],
+        "添加文件…" => ["新增檔案…", "Add files…"],
+        "每行一个文件路径，可附带文字行；按快捷键依次发送。" => [
+            "每行一個檔案路徑，可附帶文字行；按快捷鍵依序傳送。",
+            "One file path per line plus optional message lines; hotkey sends them in order.",
+        ],
+        "请至少添加一个文件路径（可点击「添加文件…」）" => [
+            "請至少新增一個檔案路徑（可點擊「新增檔案…」）",
+            "Add at least one file path (click 'Add files…').",
+        ],
+        "输入触发串仅适用于短语或发送文件。" => [
+            "輸入觸發串僅適用於短語或傳送檔案。",
+            "Only snippets and send-file rules support text triggers.",
+        ],
+        "请先添加文件路径或附带文字。" => [
+            "請先新增檔案路徑或附帶文字。",
+            "Add file paths or message text first.",
+        ],
+        "文字" => ["文字", "Text"],
         _ => return s,
     };
     match index() {

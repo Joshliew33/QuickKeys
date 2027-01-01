@@ -32,8 +32,9 @@ pub(crate) mod vault;
 use windows_sys::Win32::UI::Shell::{NIM_ADD, NIM_DELETE, NIM_MODIFY};
 
 thread_local! {
-    // Stores (original_clipboard, pasted_text) for safe delayed restoration.
-    static PENDING_CLIP: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    // Stores (original_clipboard, expected_pasted_text) for safe delayed restoration.
+    // When expected_pasted_text is None (e.g. CF_HDROP file send), restores unconditionally on timer.
+    static PENDING_CLIP: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
 }
 
 fn load_usage(path: &Path) -> HashMap<String, u32> {
@@ -110,23 +111,81 @@ fn send_cursor_back(back: usize) {
     }
 }
 
+fn pump_sleep(ms: u64) {
+    let start = std::time::Instant::now();
+    let total = std::time::Duration::from_millis(ms);
+    while start.elapsed() < total {
+        unsafe {
+            PeekMessageW(&mut MSG::default(), null_mut(), 0, 0, PM_NOREMOVE);
+        }
+        let rem = total.saturating_sub(start.elapsed());
+        std::thread::sleep(rem.min(std::time::Duration::from_millis(15)));
+    }
+}
+
+fn same_target_app(target: HWND, target_proc: &str) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return false;
+        }
+        if fg == target {
+            return true;
+        }
+        !target_proc.is_empty() && typing::process_name(fg) == target_proc
+    }
+}
+
+fn send_key_events(events: &[INPUT]) -> bool {
+    if events.is_empty() {
+        return true;
+    }
+    unsafe {
+        SendInput(
+            events.len() as u32,
+            events.as_ptr(),
+            size_of::<INPUT>() as i32,
+        ) == events.len() as u32
+    }
+}
+
+fn send_ctrl_v() -> bool {
+    let mut events = Vec::with_capacity(4);
+    typing::key(&mut events, VK_CONTROL, false);
+    typing::tap(&mut events, b'V' as u16);
+    typing::key(&mut events, VK_CONTROL, true);
+    send_key_events(&events)
+}
+
+fn send_enter() -> bool {
+    let mut events = Vec::with_capacity(2);
+    typing::tap(&mut events, VK_RETURN);
+    send_key_events(&events)
+}
+
+#[derive(Clone, Copy)]
+struct ExecGuard<'a> {
+    sensitive: bool,
+    confirm_risky_open: bool,
+    excludes: &'a [String],
+}
+
 fn execute(
     rule: &Rule,
     target: HWND,
     owner: HWND,
     erase: usize,
     suffix: u8,
-    guard_sensitive: bool,
-    excludes: &[String],
+    guard: ExecGuard<'_>,
 ) -> bool {
     let title = query(target);
     let proc_name = typing::process_name(target);
     if !rule.enabled || !rule.opts.matches_context(&title, &proc_name) {
         return false;
     }
-    if matches!(rule.action, Action::Text(_))
-        && ((guard_sensitive && trigger::is_sensitive_app(&proc_name))
-            || trigger::is_excluded(&proc_name, &title, excludes))
+    if matches!(rule.action, Action::Text(_) | Action::SendFile(_))
+        && ((guard.sensitive && trigger::is_sensitive_app(&proc_name))
+            || trigger::is_excluded(&proc_name, &title, guard.excludes))
     {
         return false;
     }
@@ -159,7 +218,8 @@ fn execute(
                     );
                     return false;
                 }
-                if rule.opts.flags & trigger::FLAG_CONFIRM == 0
+                if guard.confirm_risky_open
+                    && rule.opts.flags & trigger::FLAG_CONFIRM == 0
                     && trigger::is_risky_open_target(path)
                 {
                     let prompt = match crate::lang::index() {
@@ -260,7 +320,7 @@ fn execute(
                         return false;
                     }
                     if let Some(prev) = prev_clip {
-                        PENDING_CLIP.set(Some((prev, value.clone())));
+                        PENDING_CLIP.set(Some((prev, Some(value.clone()))));
                         SetTimer(owner, 96, 380, None);
                     }
                     typing::key(&mut events, VK_CONTROL, false);
@@ -318,6 +378,181 @@ fn execute(
                 }
                 true
             }
+            Action::SendFile(body) => {
+                let steps = trigger::parse_sendfile_steps(body);
+                if steps.is_empty() {
+                    return false;
+                }
+                for step in &steps {
+                    if let trigger::SendStep::File(p) = step
+                        && !Path::new(p).exists()
+                    {
+                        ui::alert(
+                            null_mut(),
+                            &match crate::lang::index() {
+                                1 => format!("找不到要傳送的檔案：\r\n{p}"),
+                                2 => format!("File not found:\r\n{p}"),
+                                _ => format!("找不到要发送的文件：\r\n{p}"),
+                            },
+                        );
+                        return false;
+                    }
+                }
+                for _ in 0..150 {
+                    if [
+                        VK_CONTROL, VK_MENU, VK_SPACE, VK_RETURN, VK_LWIN, VK_RWIN, VK_SHIFT,
+                    ]
+                    .iter()
+                    .all(|k| GetAsyncKeyState(*k as i32) >= 0)
+                    {
+                        break;
+                    }
+                    PeekMessageW(&mut MSG::default(), null_mut(), 0, 0, PM_NOREMOVE);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                if target.is_null()
+                    || GetForegroundWindow() != target
+                    || [
+                        VK_CONTROL, VK_MENU, VK_SHIFT, VK_RETURN, VK_LWIN, VK_RWIN, VK_SPACE,
+                    ]
+                    .iter()
+                    .any(|k| GetAsyncKeyState(*k as i32) < 0)
+                {
+                    ui::alert(
+                        null_mut(),
+                        crate::lang::tr("焦点已改变或按键未松开，取消输入"),
+                    );
+                    return false;
+                }
+                let raw = rule.opts.flags & trigger::FLAG_RAW != 0;
+                let auto_enter = rule.opts.flags & trigger::FLAG_AUTO_ENTER != 0;
+                let restore_clip = rule.opts.flags & trigger::FLAG_RESTORE_CLIP != 0;
+                let prev_clip = if restore_clip {
+                    typing::read_clipboard(owner)
+                } else {
+                    None
+                };
+                if erase > 0 {
+                    let mut back = Vec::with_capacity(erase * 2);
+                    for _ in 0..erase {
+                        typing::tap(&mut back, VK_BACK);
+                    }
+                    if !send_key_events(&back) {
+                        ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                        return false;
+                    }
+                    pump_sleep(30);
+                }
+                let mut last_pasted_text: Option<String> = None;
+                if auto_enter {
+                    for (idx, step) in steps.iter().enumerate() {
+                        if !same_target_app(target, &proc_name) {
+                            break;
+                        }
+                        let has_more = idx + 1 < steps.len();
+                        match step {
+                            trigger::SendStep::File(p) => {
+                                if !typing::clipboard_files(owner, &[p.as_str()]) {
+                                    ui::alert(owner, crate::lang::tr("剪贴板忙，请重试。"));
+                                    return false;
+                                }
+                                last_pasted_text = None;
+                                if !send_ctrl_v() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                pump_sleep(240);
+                                if !same_target_app(target, &proc_name) {
+                                    break;
+                                }
+                                if !send_enter() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                if has_more {
+                                    pump_sleep(260);
+                                }
+                            }
+                            trigger::SendStep::Text(t) => {
+                                let (value, _) = render_full(t, raw, owner);
+                                if !typing::clipboard(owner, &value) {
+                                    ui::alert(owner, crate::lang::tr("剪贴板忙，请重试。"));
+                                    return false;
+                                }
+                                last_pasted_text = Some(value);
+                                if !send_ctrl_v() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                pump_sleep(120);
+                                if !same_target_app(target, &proc_name) {
+                                    break;
+                                }
+                                if !send_enter() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                if has_more {
+                                    pump_sleep(200);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let mut i = 0;
+                    while i < steps.len() {
+                        if !same_target_app(target, &proc_name) {
+                            break;
+                        }
+                        match &steps[i] {
+                            trigger::SendStep::File(_) => {
+                                let mut batch: Vec<&str> = Vec::new();
+                                while i < steps.len() {
+                                    if let trigger::SendStep::File(p) = &steps[i] {
+                                        batch.push(p.as_str());
+                                        i += 1;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                if !typing::clipboard_files(owner, &batch) {
+                                    ui::alert(owner, crate::lang::tr("剪贴板忙，请重试。"));
+                                    return false;
+                                }
+                                last_pasted_text = None;
+                                if !send_ctrl_v() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                if i < steps.len() {
+                                    pump_sleep(220);
+                                }
+                            }
+                            trigger::SendStep::Text(t) => {
+                                let (value, _) = render_full(t, raw, owner);
+                                if !typing::clipboard(owner, &value) {
+                                    ui::alert(owner, crate::lang::tr("剪贴板忙，请重试。"));
+                                    return false;
+                                }
+                                last_pasted_text = Some(value);
+                                if !send_ctrl_v() {
+                                    ui::alert(null_mut(), crate::lang::tr("输入失败或不完整"));
+                                    return false;
+                                }
+                                i += 1;
+                                if i < steps.len() {
+                                    pump_sleep(140);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(prev) = prev_clip {
+                    PENDING_CLIP.set(Some((prev, last_pasted_text)));
+                    SetTimer(owner, 96, 450, None);
+                }
+                true
+            }
         }
     }
 }
@@ -348,6 +583,7 @@ fn format_list_row(r: &Rule, dirty: bool) -> String {
         Action::Text(_) => "0",
         Action::Open(ref t) if t.starts_with("http") => "5",
         Action::Open(_) => "4",
+        Action::SendFile(_) => "6",
     };
     let mut flags: u8 = 0;
     if !r.enabled {
@@ -370,7 +606,7 @@ fn format_list_row(r: &Rule, dirty: bool) -> String {
 
 fn rule_preview(r: &Rule) -> String {
     let raw = match &r.action {
-        Action::Text(t) | Action::Open(t) => t,
+        Action::Text(t) | Action::Open(t) | Action::SendFile(t) => t,
     };
     let one_line: String = raw
         .replace("\r\n", " ")
@@ -406,7 +642,7 @@ fn refresh(
         } else {
             match GetWindowLongPtrW(list, GWLP_USERDATA) {
                 1 => result.retain(|i| matches!(rules[*i].action, Action::Text(_))),
-                2 => result.retain(|i| matches!(rules[*i].action, Action::Open(_))),
+                2 => result.retain(|i| matches!(rules[*i].action, Action::Open(_) | Action::SendFile(_))),
                 3 => result.retain(|i| rules[*i].opts.flags & trigger::FLAG_PINNED != 0),
                 _ => {}
             }
@@ -604,8 +840,10 @@ pub fn run(
             let visible = IsWindowVisible(win) != 0;
             if msg.message == WM_TIMER && msg.hwnd == owner && msg.wParam == 96 {
                 KillTimer(owner, 96);
-                if let Some((prev, pasted)) = PENDING_CLIP.take()
-                    && typing::read_clipboard(owner).as_deref() == Some(pasted.as_str())
+                if let Some((prev, expected)) = PENDING_CLIP.take()
+                    && expected.as_deref().is_none_or(|pasted| {
+                        typing::read_clipboard(owner).as_deref() == Some(pasted)
+                    })
                 {
                     typing::clipboard(owner, &prev);
                 }
@@ -804,8 +1042,11 @@ pub fn run(
                         owner,
                         (msg.wParam >> 8) & 255,
                         msg.wParam as u8,
-                        panel.sensitive_guard(),
-                        &panel.excludes,
+                        ExecGuard {
+                            sensitive: panel.sensitive_guard(),
+                            confirm_risky_open: panel.confirm_risky_open(),
+                            excludes: &panel.excludes,
+                        },
                     )
                 {
                     *usage.entry(r.name.clone()).or_insert(0) += 1;
@@ -983,8 +1224,11 @@ pub fn run(
                         owner,
                         0,
                         0,
-                        panel.sensitive_guard(),
-                        &panel.excludes,
+                        ExecGuard {
+                            sensitive: panel.sensitive_guard(),
+                            confirm_risky_open: panel.confirm_risky_open(),
+                            excludes: &panel.excludes,
+                        },
                     ) {
                         *usage.entry(rules[i].name.clone()).or_insert(0) += 1;
                         save_usage(&path, &usage, panel.encrypted);

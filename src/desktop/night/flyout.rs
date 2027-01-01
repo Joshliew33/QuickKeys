@@ -321,6 +321,7 @@ pub fn show(owner: HWND, kind: i32, selected: usize, has_item: bool) {
     let entries: &[(usize, usize, &str)] = match kind {
         51 => &[
             (1, 9, crate::lang::tr("新建短语\tCtrl+N")),
+            (129, 19, crate::lang::tr("发送文件")),
             (2, 10, crate::lang::tr("文件或网址")),
             (12, 12, crate::lang::tr("保存\tCtrl+S")),
             (61, 21, crate::lang::tr("创建副本\tCtrl+D")),

@@ -9,6 +9,78 @@ pub const FLAG_RAW: u16 = 1 << 7;
 pub const FLAG_RESTORE_CLIP: u16 = 1 << 8;
 pub const FLAG_SHIFT_ENTER: u16 = 1 << 9;
 pub const FLAG_PINNED: u16 = 1 << 10;
+pub const FLAG_AUTO_ENTER: u16 = 1 << 11;
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendStep {
+    File(String),
+    Text(String),
+}
+
+#[cfg(any(windows, test))]
+pub fn looks_like_file_path(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .map_or(trimmed, str::trim);
+    if unquoted.is_empty() || unquoted.contains('"') {
+        return None;
+    }
+    let bytes = unquoted.as_bytes();
+    let is_drive = bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let is_unc = bytes.len() > 4
+        && bytes[0] == b'\\'
+        && bytes[1] == b'\\'
+        && bytes[2] != b'\\'
+        && unquoted[2..].contains('\\');
+    if !is_drive && !is_unc {
+        return None;
+    }
+    let normalized = unquoted.replace('/', "\\");
+    if normalized.ends_with(":\\") {
+        return None;
+    }
+    Some(normalized)
+}
+
+#[cfg(any(windows, test))]
+pub fn parse_sendfile_steps(body: &str) -> Vec<SendStep> {
+    let normalized = body.replace("\r\n", "\n");
+    let mut steps = Vec::new();
+    let mut text_lines: Vec<&str> = Vec::new();
+
+    let flush_text = |buf: &mut Vec<&str>, out: &mut Vec<SendStep>| {
+        while buf.first().is_some_and(|l| l.trim().is_empty()) {
+            buf.remove(0);
+        }
+        while buf.last().is_some_and(|l| l.trim().is_empty()) {
+            buf.pop();
+        }
+        if !buf.is_empty() {
+            out.push(SendStep::Text(buf.join("\n")));
+            buf.clear();
+        }
+    };
+
+    for line in normalized.lines() {
+        if let Some(path) = looks_like_file_path(line) {
+            flush_text(&mut text_lines, &mut steps);
+            steps.push(SendStep::File(path));
+        } else {
+            text_lines.push(line);
+        }
+    }
+    flush_text(&mut text_lines, &mut steps);
+    steps
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
@@ -517,5 +589,35 @@ mod tests {
         assert!(is_risky_open_target(r"C:\Downloads\disk.iso"));
         assert!(is_risky_open_target("invoice\u{202E}gpj.txt"));
         assert!(is_risky_open_target(r#""C:\Scripts\deploy.ps1""#));
+    }
+
+    #[test]
+    fn sendfile_parsing() {
+        let body = "C:\\Users\\Demo\\Documents\\Guide 1.md\r\n\"C:\\Users\\Demo\\Documents\\Guide 2.md\"\r\n请按上面2个文档操作。";
+        assert_eq!(
+            parse_sendfile_steps(body),
+            vec![
+                SendStep::File(r"C:\Users\Demo\Documents\Guide 1.md".into()),
+                SendStep::File(r"C:\Users\Demo\Documents\Guide 2.md".into()),
+                SendStep::Text("请按上面2个文档操作。".into()),
+            ]
+        );
+
+        let mixed = "请查收：\nD:/Work/a.pdf\n\n第一行\n第二行\n";
+        assert_eq!(
+            parse_sendfile_steps(mixed),
+            vec![
+                SendStep::Text("请查收：".into()),
+                SendStep::File(r"D:\Work\a.pdf".into()),
+                SendStep::Text("第一行\n第二行".into()),
+            ]
+        );
+
+        assert_eq!(looks_like_file_path("https://example.com/a.pdf"), None);
+        assert_eq!(looks_like_file_path(r"C:\"), None);
+        assert_eq!(
+            looks_like_file_path(r"\\server\share\doc.pdf"),
+            Some(r"\\server\share\doc.pdf".into())
+        );
     }
 }
