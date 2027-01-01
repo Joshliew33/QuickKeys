@@ -258,11 +258,14 @@ impl Scene {
 
         // Card 1: Description + Hotkey + Body Editor + Split Toolbar
         let card1_y = y;
-        let split = if small { iw / 2 } else { iw - 208 };
+        let split = if small { iw / 2 } else { iw - 240 };
         self.text(crate::lang::tr("描述"), ix, y + 10, split - 10, 13);
         self.text(crate::lang::tr("快捷键"), ix + split, y + 10, iw - split, 13);
         self.field(5, ix, y + 32, split - 12);
-        self.put(6, ix + split, y + 32, iw - split, 36);
+        let pick_w = 34;
+        let key_w = (iw - split - pick_w - 6).max(52);
+        self.put(6, ix + split, y + 32, key_w, 36);
+        self.put(27, ix + split + key_w + 6, y + 32, pick_w, 36);
         let body_top = y + 80;
         let edit_h = (height - body_top - toolbar_h - 24 - card2_h - 14 - foot_h).max(114);
         self.put(7, ix + 10, body_top + 8, iw - 20, edit_h - 16);

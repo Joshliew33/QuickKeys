@@ -436,6 +436,43 @@ pub fn tr(s: &'static str) -> &'static str {
             "Add file paths or message text first.",
         ],
         "文字" => ["文字", "Text"],
+        "点击设置快捷键" => ["點擊設置快捷鍵", "Click to set hotkey"],
+        "点击设置暂停键" => ["點擊設置暫停鍵", "Click to set pause key"],
+        "请直接按键…" => ["請直接按鍵…", "Press a key…"],
+        "请直接按下快捷键（支持 F1–F11 或 Ctrl/Alt/Shift + 字母/数字）；Esc 取消，退格/Del 清除" => [
+            "請直接按下快捷鍵（支援 F1–F11 或 Ctrl/Alt/Shift + 字母/數字）；Esc 取消，退格/Del 清除",
+            "Press F1–F11 or Ctrl/Alt/Shift + key. Esc cancels, Backspace/Del clears.",
+        ],
+        "已取消快捷键设置。" => ["已取消快捷鍵設置。", "Hotkey recording cancelled."],
+        "已清除快捷键，点击「保存」生效。" => [
+            "已清除快捷鍵，點擊「保存」生效。",
+            "Hotkey cleared. Click Save to apply.",
+        ],
+        "已清除暂停快捷键。" => ["已清除暫停快捷鍵。", "Pause hotkey cleared."],
+        "F12 为 Windows 系统保留键，请改用 F1–F11 或组合键。" => [
+            "F12 為 Windows 系統保留鍵，請改用 F1–F11 或組合鍵。",
+            "F12 is reserved by Windows. Use F1–F11 or a modifier combo.",
+        ],
+        "单个按键容易误触，请搭配 Ctrl / Alt / Shift（如 Alt+1），或直接按 F1–F11。" => [
+            "單個按鍵容易誤觸，請搭配 Ctrl / Alt / Shift（如 Alt+1），或直接按 F1–F11。",
+            "Single keys trigger accidentally. Combine with Ctrl/Alt/Shift (e.g. Alt+1) or press F1–F11.",
+        ],
+        "暂不支持该按键，请使用 F1–F11 或 Ctrl / Alt / Shift + 字母/数字/空格。" => [
+            "暫不支援該按鍵，請使用 F1–F11 或 Ctrl / Alt / Shift + 字母/數字/空格。",
+            "Key not supported. Use F1–F11 or Ctrl/Alt/Shift + letter/number/Space.",
+        ],
+        "快速选择快捷键" => ["快速選擇快捷鍵", "Quick pick hotkey"],
+        "键盘按一下设置…" => ["鍵盤按一下設置…", "Press a key on keyboard…"],
+        "单键直按" => ["單鍵直按", "Single key"],
+        "清除快捷键" => ["清除快捷鍵", "Clear hotkey"],
+        "「文件或网址」仅支持单个路径；如需发送多个文件和文字，请点击左侧纸飞机图标新建「发送文件」。" => [
+            "「文件或網址」僅支援單個路徑；如需傳送多個檔案和文字，請點擊左側紙飛機圖示新建「傳送檔案」。",
+            "File / URL only supports a single path. Click the paper-plane icon to create a 'Send files' rule for multiple files + text.",
+        ],
+        "可继续添加文件或换行写附带文字，点击「保存」生效。" => [
+            "可繼續新增檔案或換行寫附帶文字，點擊「保存」生效。",
+            "Add more files or type message lines below, then click Save.",
+        ],
         _ => return s,
     };
     match index() {

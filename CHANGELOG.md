@@ -2,6 +2,16 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [1.0.6] - 2027-01-01
+
+### Fixed
+- **Fixed hotkey recording canceling after 100ms**: Prevented the internal `WM_TIMER(94)` stats refresh timer, edit focus-change notifications (`EN_KILLFOCUS`), and background system events from canceling active hotkey capture; clicking the active hotkey button a second time now cleanly cancels recording.
+- **Fixed "Add files…" not marking Send Files rules as unsaved**: Immediately refreshes dirty stats, sidebar indicator, and shows a save reminder toast after files are appended via the multi-select dialog.
+- **Improved multi-file sequential sending stability**: Upgraded same-app window detection to use process IDs (`GetWindowThreadProcessId`) alongside process names, and tuned file paste/Enter intervals (`320ms / 350ms`) for smoother sending in WeChat and other chat apps.
+
+### Added
+- **Simpler hotkey setup & one-click `▾` picker**: Added real-time modifier key preview while holding `Ctrl` / `Alt` / `Shift` / `Win`, plain-language warnings when pressing unsupported keys (single letters/digits or `F12`), `Delete` key clearing, `Num0–Num9` combo support, and a compact `▾` dropdown beside the hotkey button to pick unused recommended keys (`F6–F9`, `Alt+1–4`, `Ctrl+Alt+1–3`, etc.) or clear with one click.
+
 ## [1.0.5] - 2027-01-01
 
 ### Added

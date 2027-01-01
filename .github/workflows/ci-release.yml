@@ -178,27 +178,35 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
           $notes = @"
-          ## QuickKeys $tag (Windows x64 Portable)
+          这次修复小了Bug，顺便把「设置快捷键」和「发送文件」改得更顺手、更好懂了。下面把具体改了什么以及怎么用写清楚，方便大家直接上手：
 
-          ### 简体中文
-          - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」（或等待启动后 5 秒自动提醒）一键校验 SHA-256 并热升级。
-          - **本版更新（$tag）**：
-            - **新增「发送文件」规则类型**：支持在微信、QQ、钉钉、飞书等聊天窗口按快捷键直接发送多个本地文件及附带文字（支持多选添加文件、模板变量、步骤预览与文件存在性校验），默认开启「自动回车发送」依次粘贴回车发送（关闭时可一次性批量粘贴不回车），全程支持敏感应用防护、剪贴板三重隐私隔离与粘贴后自动恢复
-            - **新增「启动程序前安全确认」设置开关**：在「设置 → 窗口与安全」中可按需关闭高风险可执行程序/脚本的启动确认弹窗（默认仍开启以保持安全基线）
-            - **修复保存报错「备份失败：系统找不到指定的路径 (os error 3)」**：写入前自动重建缺失的 ``Data/Backups/`` 等父目录，并加入临时文件原子重命名重试，彻底避免目录被清理后无法保存的问题
-            - **优化中文字体清晰度（微软雅黑）**：全局 UI 字体切换为标准 ``Microsoft YaHei``（微软雅黑）并使用原生 400 / 700 字重替代 GDI 伪粗体 600，同时提升未激活态「☆ 置顶」按钮对比度
-          - **校验与溯源验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；支持通过 ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys`` 验证官方 CI 构建溯源。已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
+          ### 一、快捷键设置修复 & 改得更容易懂了
+          - **修复了一个很影响体验的 Bug**：之前点「录制快捷键」后，刚过 0.1 秒就被内部定时器自动取消了，导致很多人刚准备按键就退出。现在已经修好了，按着很稳；如果进入录入后不想设了，再点一次按钮或按 ``Esc`` 就会取消。
+          - **怎么设置快捷键（两种办法，看你习惯）**：
+            1. **直接按键盘**：点一下 **「点击设置快捷键」**，然后直接按下你想用的键就行（比如直接按 ``F6``，或者按住 ``Alt`` 再按 ``1``）。按住 ``Ctrl`` / ``Alt`` / ``Shift`` 时，按钮上会实时显示 ``Alt+…``、``Ctrl+Alt+…``，不用猜有没有识别到；如果不小心单按了字母、数字或者系统占用的 ``F12``，会直接弹提示说明原因。按 ``退格`` 或 ``Delete`` 都能清空，也支持搭配小键盘数字（``Num0–Num9``）。
+            2. **不想按键盘？直接鼠标点选**：快捷键按钮右边新增了一个 **``▾``** 小箭头，点开会自动帮你挑出当前没被占用的常用键（比如 ``F6``、``F7``、``Alt+1``、``Ctrl+Alt+1``），点一下就能用；最底下还能一键 **「清除快捷键」**，不用再记退格键。
+          - 设好之后，记得点右下角 **「保存」** 才会生效。
 
-          ---
+          ### 二、「发送文件」Bug 修复 & 详细操作步骤（聊天发多文件 + 文字）
+          - **修复了两个问题**：
+            - 修复了点「添加文件…」选完文件后，底栏还是错误显示「已保存」的问题（之前容易让人误以为已经保存，结果只发出去旧的 1 个文件）。现在选完文件会马上标出「未保存」并提醒你点保存。
+            - 优化了在微信、QQ 等聊天窗口连续发多个文件时的识别方式和粘贴/回车间隔，连续发多文件加文字更稳。
+          - **具体怎么操作（以微信一次发 2 个文件 + 一段话为例）**：
+            1. 点左侧搜索框旁边中间那个 **纸飞机图标**（或者左下角 **「操作 → 发送文件」**）新建一条发送文件规则。（注意：最右边的文件夹图标是「文件或网址」，只用来打开单个文件或网页；要发文件给别人请用中间的纸飞机图标。）
+            2. 点 **「添加文件…」**，可以按住 ``Ctrl`` 一次多选几个文件，或者分几次添加。
+            3. 如果想顺带发一段文字，直接在文件路径的**下一行**换行打字就行，比如：
+               ``````text
+               C:\Users\Demo\Documents\文档1.md
+               C:\Users\Demo\Documents\文档2.md
+               您好，请按上面 2 个文档操作。
+               ``````
+            4. 设好快捷键（比如 ``F6``），确认下面第一个开关 **「自动回车发送」** 是打开的（新建时默认就是开的），然后点右下角 **「保存」**。想确认顺序的话可以点 **「预览」**，能直接看到第 1 步、第 2 步、第 3 步分别发什么。
+            5. 切到微信聊天输入框，按一下 ``F6``——软件会自动把第 1 个文件粘贴并回车发出去，再把第 2 个文件粘贴并回车发出去，最后把文字粘贴并回车发出去。
+            6. 如果你不想自动发出去，想先贴进输入框自己看一眼再手动按回车，把 **「自动回车发送」** 关掉保存就行了。
 
-          ### English
-          - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (or via the startup update notification) with full SHA-256 verification.
-          - **What's New in $tag**:
-            - **New "Send Files" Rule Type**: Send multiple local files together with optional message text directly into chat apps (WeChat, QQ, Teams, Telegram, etc.) via ``CF_HDROP`` clipboard paste instead of opening them. Includes multi-file picker, step-by-step preview with existence checks, and **Auto-Enter** (enabled by default for sequential paste + Enter, or turn off to batch-paste)
-            - **Configurable Launch Security Confirmation**: Added **Confirm before launching apps** toggle under **Preferences → Window, system & security** (default on; can now be toggled off for trusted local apps/scripts)
-            - **Fixed Save Error (`os error 3`)**: Automatically recreates missing ``Data/Backups/`` parent directories inside ``vault::write_atomic()`` / ``save_ui()`` with transient rename retries
-            - **Sharper Chinese Typography (Microsoft YaHei)**: Switched UI font face to standard ``Microsoft YaHei`` with native ``400`` / ``700`` weights instead of synthetic GDI ``600`` semibold, and improved contrast on the inactive Pin button
-          - **Verification**: Checksums included in ``SHA256SUMS.txt``; verify build provenance with ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
+          ### 三、怎么更新 / 下载
+          - **已有旧版本**：打开 QuickKeys → 点左下角 **「设置」→「检查更新」** 就能直接升级，原来的 ``Data`` 数据都会保留。
+          - **全新下载**：下载下面的 ``QuickKeys-1.0.6-windows-x64.zip`` 解压后双击 ``QuickKeys.exe`` 即可使用，``SHA256SUMS.txt`` 里附了校验值。
           "@
           $notesPath = 'release-notes.md'
           [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
