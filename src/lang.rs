@@ -473,6 +473,245 @@ pub fn tr(s: &'static str) -> &'static str {
             "可繼續新增檔案或換行寫附帶文字，點擊「保存」生效。",
             "Add more files or type message lines below, then click Save.",
         ],
+        "界面与窗口" => ["介面與視窗", "Window & Display"],
+        "输入与系统" => ["輸入與系統", "Input & System"],
+        "隐私与安全" => ["隱私與安全", "Privacy & Security"],
+        "开启开关滑动、按钮悬停等流畅过渡动画；关闭后界面切换更直接省资源。" => [
+            "開啟開關滑動、按鈕懸停等流暢過渡動畫；關閉後介面切換更直接省資源。",
+            "Enable smooth toggle and hover animations. Disable for instant transitions.",
+        ],
+        "自动跟随 Windows 系统的浅色 / 深色模式切换主题。" => [
+            "自動跟隨 Windows 系統的淺色 / 深色模式切換主題。",
+            "Automatically switch theme to match Windows Light / Dark mode.",
+        ],
+        "单独加大正文输入框的字号，编辑较长内容时更清晰。" => [
+            "單獨加大正文輸入框的字號，編輯較長內容時更清晰。",
+            "Use a larger font size in the editor body for easier reading.",
+        ],
+        "让 QuickKeys 主窗口始终显示在其他软件窗口最前面。" => [
+            "讓 QuickKeys 主視窗始終顯示在其他軟體視窗最前面。",
+            "Keep the QuickKeys window floating above other windows.",
+        ],
+        "下次打开主窗口时自动恢复上次调整好的窗口大小。" => [
+            "下次打開主視窗時自動恢復上次調整好的視窗大小。",
+            "Restore your last resized window dimensions on next launch.",
+        ],
+        "一键将主窗口尺寸恢复为默认大小。" => [
+            "一鍵將主視窗尺寸恢復為預設大小。",
+            "Reset the main window back to its default size.",
+        ],
+        "新建短语时默认采用「剪贴板粘贴」方式发送，速度快且不易受输入法影响。" => [
+            "新建短語時預設採用「剪貼板貼上」方式傳送，速度快且不易受輸入法影響。",
+            "Default new snippets to paste via clipboard—faster and unaffected by IMEs.",
+        ],
+        "新建短语或发送文件时默认开启：粘贴发送后自动还原你原来剪贴板里的文字。" => [
+            "新建短語或傳送檔案時預設開啟：貼上傳送後自動還原你原來剪貼板裡的文字。",
+            "Default new rules to restore your previous clipboard text after pasting.",
+        ],
+        "启动 QuickKeys 时直接收起到右下角系统托盘，不主动弹出主窗口。" => [
+            "啟動 QuickKeys 時直接收起到右下角系統托盤，不主動彈出主視窗。",
+            "Start hidden in the system tray without opening the main window.",
+        ],
+        "登录 Windows 时自动在后台启动 QuickKeys。" => [
+            "登入 Windows 時自動在背景啟動 QuickKeys。",
+            "Automatically launch QuickKeys in the background when Windows starts.",
+        ],
+        "进入密码管理器（如 KeePass、1Password、Bitwarden）或系统密码框时自动暂停监控与输入。" => [
+            "進入密碼管理器（如 KeePass、1Password、Bitwarden）或系統密碼框時自動暫停監控與輸入。",
+            "Pause typing triggers and text injection inside password managers and Windows credential prompts.",
+        ],
+        "使用当前 Windows 账户加密本地短语库与自动备份，其他账户或电脑无法直接查看。" => [
+            "使用目前 Windows 帳戶加密本機短語庫與自動備份，其他帳戶或電腦無法直接查看。",
+            "Encrypt your local library and backups to your current Windows account using DPAPI.",
+        ],
+        "通过快捷键启动 .exe、脚本或外部协议前弹窗二次确认；关闭后直接启动。" => [
+            "透過快捷鍵啟動 .exe、腳本或外部協議前彈窗二次確認；關閉後直接啟動。",
+            "Ask for confirmation before launching executables, scripts, or external protocols.",
+        ],
+        "启动 5 秒后静默检查一次新版本并提醒（不会自动下载）；关闭后完全离线运行。" => [
+            "啟動 5 秒後靜默檢查一次新版本並提醒（不會自動下載）；關閉後完全離線運行。",
+            "Silently check GitHub Releases 5s after launch and notify you (never downloads automatically).",
+        ],
+        "新建快捷短语：设置快捷键或触发串，一键输出常用文字。" => [
+            "新建快捷短語：設定快捷鍵或觸發串，一鍵輸出常用文字。",
+            "New text snippet: output frequent text via hotkey or text trigger.",
+        ],
+        "新建「发送文件」：按快捷键向微信、QQ 等聊天窗口依次发送多个文件和文字。" => [
+            "新建「傳送檔案」：按快捷鍵向微信、QQ 等聊天視窗依序傳送多個檔案和文字。",
+            "New Send Files rule: paste & send multiple local files and text into chat apps.",
+        ],
+        "新建「文件或网址」：按快捷键直接打开单个本地文件、软件或网页。" => [
+            "新建「文件或網址」：按快捷鍵直接打開單個本機檔案、軟體或網頁。",
+            "New File / URL rule: launch a local file, app, or webpage via hotkey.",
+        ],
+        "快速挑选未占用的常用快捷键，或一键清除当前快捷键。" => [
+            "快速挑選未佔用的常用快捷鍵，或一鍵清除目前快捷鍵。",
+            "Quickly pick an unused common hotkey or clear the current one.",
+        ],
+        "发送文件和文字时，每粘贴一项后自动按回车发送；关闭则只粘贴不回车。" => [
+            "傳送檔案和文字時，每貼上一項後自動按回車傳送；關閉則只貼上不回車。",
+            "Automatically press Enter after each pasted file/message; turn off to paste without sending.",
+        ],
+        "输完触发串最后一个字符立刻展开，不需要再按空格或回车。" => [
+            "輸完觸發串最後一個字元立刻展開，不需要再按空格或回車。",
+            "Expand immediately after the last trigger character without pressing Space or Enter.",
+        ],
+        "触发串严格区分英文字母大小写。" => [
+            "觸發串嚴格區分英文字母大小寫。",
+            "Match uppercase and lowercase letters strictly.",
+        ],
+        "执行前先弹窗询问，点「是」后才会发送或打开。" => [
+            "執行前先彈窗詢問，點「是」後才會傳送或打開。",
+            "Ask for confirmation before running this rule.",
+        ],
+        "非立即触发时，展开后自动删掉触发末尾输入的空格或标点。" => [
+            "非立即觸發時，展開後自動刪掉觸發末尾輸入的空格或標點。",
+            "Remove the trailing Space/punctuation that triggered expansion.",
+        ],
+        "紧跟在其他字母或数字后面输入触发串也能生效，无需前面留空格。" => [
+            "緊跟在其他字母或數字後面輸入觸發串也能生效，無需前面留空格。",
+            "Trigger even inside a word without a leading space.",
+        ],
+        "通过剪贴板 Ctrl+V 粘贴发送，适合长文本或防输入法错乱。" => [
+            "透過剪貼板 Ctrl+V 貼上傳送，適合長文字或防輸入法錯亂。",
+            "Send via Ctrl+V clipboard paste—fast and IME-safe.",
+        ],
+        "展开短语时保留刚输入的触发串，不自动退格删除。" => [
+            "展開短語時保留剛輸入的觸發串，不自動退格刪除。",
+            "Keep the typed trigger characters instead of backspacing them.",
+        ],
+        "不解析 {date}、{time}、{clipboard} 等变量，按原文原样发送。" => [
+            "不解析 {date}、{time}、{clipboard} 等變數，按原文原樣傳送。",
+            "Send text literally without expanding {date}, {time}, or {clipboard} variables.",
+        ],
+        "粘贴发送完成后，自动把剪贴板恢复成你原本复制的内容。" => [
+            "貼上傳送完成後，自動把剪貼板恢復成你原本複製的內容。",
+            "Restore your original clipboard content after pasting.",
+        ],
+        "键盘输入换行时改发 Shift+Enter，避免在聊天软件里提前发出去。" => [
+            "鍵盤輸入換行時改發 Shift+Enter，避免在聊天軟體裡提前發出去。",
+            "Use Shift+Enter for line breaks when typing so chat apps don't send early.",
+        ],
+        "点击设置全局快捷搜索（Spotlight）的唤出快捷键。" => [
+            "點擊設定全域快捷搜尋（Spotlight）的喚出快捷鍵。",
+            "Click to set the global Spotlight quick-search hotkey.",
+        ],
+        "点击设置一键暂停或恢复全部快捷键的全局组合键。" => [
+            "點擊設定一鍵暫停或恢復全部快捷鍵的全域組合鍵。",
+            "Click to set a global hotkey that pauses or resumes all rules.",
+        ],
+        "保存上方排除应用列表，在这些软件中将自动禁用触发串与文本输入。" => [
+            "儲存上方排除應用清單，在這些軟體中將自動停用觸發串與文字輸入。",
+            "Save the excluded apps list above to disable triggers inside those apps.",
+        ],
+        "立即检查 GitHub Releases 是否有新版本。" => [
+            "立即檢查 GitHub Releases 是否有新版本。",
+            "Check GitHub Releases for a newer version now.",
+        ],
+        "打开发布页，或在发现新版本时一键校验 SHA-256 并热升级。" => [
+            "打開發布頁，或在發現新版本時一鍵校驗 SHA-256 並熱升級。",
+            "Open GitHub Releases, or download and apply an available SHA-256 verified update.",
+        ],
+        "显示全部规则（短语、发送文件和打开文件/网址）。" => [
+            "顯示全部規則（短語、傳送檔案和打開檔案/網址）。",
+            "Show all rules (snippets, send files, and open file/URL).",
+        ],
+        "只显示文字快捷短语规则。" => [
+            "只顯示文字快捷短語規則。",
+            "Show text snippet rules only.",
+        ],
+        "只显示「发送文件」和「文件或网址」规则。" => [
+            "只顯示「傳送檔案」和「檔案或網址」規則。",
+            "Show Send Files and File / URL rules only.",
+        ],
+        "按自定义分组或置顶状态筛选列表。" => [
+            "按自訂分組或置頂狀態篩選清單。",
+            "Filter rules by custom group or pinned status.",
+        ],
+        "打开偏好设置：调整主题、语言、字号、安全选项与检查更新（Ctrl+,）。" => [
+            "打開偏好設定：調整主題、語言、字號、安全選項與檢查更新（Ctrl+,）。",
+            "Open Preferences: theme, language, text size, security & updates (Ctrl+,).",
+        ],
+        "打开快捷操作菜单：调整顺序、创建副本、导出或恢复短语库。" => [
+            "打開快捷操作選單：調整順序、建立副本、匯出或恢復短語庫。",
+            "Open Actions menu: reorder, duplicate, export, or restore your library.",
+        ],
+        "隐藏主窗口到右下角系统托盘，继续在后台响应快捷键。" => [
+            "隱藏主視窗到右下角系統托盤，繼續在背景回應快捷鍵。",
+            "Minimize to the system tray and keep running in the background.",
+        ],
+        "完全退出 QuickKeys，停止后台快捷键与触发串监听。" => [
+            "完全退出 QuickKeys，停止背景快捷鍵與觸發串監聽。",
+            "Exit QuickKeys completely and stop all hotkeys and text triggers.",
+        ],
+        "置顶后在快捷搜索和置顶筛选中优先显示。" => [
+            "置頂後在快捷搜尋和置頂篩選中優先顯示。",
+            "Pin this rule so it ranks first in Spotlight search and Pinned filter.",
+        ],
+        "一键暂停或恢复全部全局快捷键与输入触发串。" => [
+            "一鍵暫停或恢復全部全域快捷鍵與輸入觸發串。",
+            "Pause or resume all global hotkeys and text triggers.",
+        ],
+        "点击后直接按键盘设置快捷键（支持 F1–F11 或组合键）；再点一次或按 Esc 取消。" => [
+            "點擊後直接按鍵盤設定快捷鍵（支援 F1–F11 或組合鍵）；再點一次或按 Esc 取消。",
+            "Click then press F1–F11 or a modifier combo to assign; click again or press Esc to cancel.",
+        ],
+        "在光标处插入 {date}，发送时自动替换为当天日期。" => [
+            "在游標處插入 {date}，傳送時自動替換為當天日期。",
+            "Insert {date} to automatically expand to today's date.",
+        ],
+        "在光标处插入 {time}，发送时自动替换为当前时间。" => [
+            "在游標處插入 {time}，傳送時自動替換為目前時間。",
+            "Insert {time} to automatically expand to the current time.",
+        ],
+        "在光标处插入 {cursor}，展开后光标会自动移回这个位置方便继续输入。" => [
+            "在游標處插入 {cursor}，展開後游標會自動移回這個位置方便繼續輸入。",
+            "Insert {cursor} to reposition the caret back here after expansion.",
+        ],
+        "在光标处插入 {clipboard}，发送时自动嵌入当前剪贴板里的文字。" => [
+            "在游標處插入 {clipboard}，傳送時自動嵌入目前剪貼板裡的文字。",
+            "Insert {clipboard} to include your current clipboard text on send.",
+        ],
+        "切换发送方式：键盘输入、剪贴板粘贴、原样键入或原样粘贴。" => [
+            "切換傳送方式：鍵盤輸入、剪貼板貼上、原樣鍵入或原樣貼上。",
+            "Choose how this snippet is sent: type, paste, raw type, or raw paste.",
+        ],
+        "查看实际发送效果（解析日期时间变量，或预览「发送文件」的分步顺序与文件状态）。" => [
+            "檢視實際傳送效果（解析日期時間變數，或預覽「傳送檔案」的分步順序與檔案狀態）。",
+            "Preview the expanded output or the step-by-step Send Files sequence and file status.",
+        ],
+        "更多编辑工具：插入日期时间、星期、换行、制表符、读取文本文件等。" => [
+            "更多編輯工具：插入日期時間、星期、換行、製表符、讀取文字檔等。",
+            "More editor tools: insert datetime, weekday, newline, tab, or load a text file.",
+        ],
+        "可按住 Ctrl 一次多选多个文件加入发送列表，下方可直接换行写附带文字。" => [
+            "可按住 Ctrl 一次多選多個檔案加入傳送清單，下方可直接換行寫附帶文字。",
+            "Hold Ctrl to pick multiple files at once; type optional message lines below.",
+        ],
+        "选择一个本地文件或程序，按快捷键即可快速打开。" => [
+            "選擇一個本機檔案或程式，按快捷鍵即可快速打開。",
+            "Choose a local file or app to launch with this hotkey.",
+        ],
+        "展开或收起更多高级触发与发送选项。" => [
+            "展開或收起更多進階觸發與傳送選項。",
+            "Expand or collapse advanced trigger and send options.",
+        ],
+        "控制这条规则是否生效；关闭后保留内容但不会触发。" => [
+            "控制這條規則是否生效；關閉後保留內容但不會觸發。",
+            "Enable or disable this rule without deleting it.",
+        ],
+        "删除当前选中的这条规则（删除前会弹窗确认）。" => [
+            "刪除目前選中的這條規則（刪除前會彈窗確認）。",
+            "Delete the selected rule (asks for confirmation first).",
+        ],
+        "放弃本次未保存的改动，还原为上次保存的内容。" => [
+            "放棄本次未儲存的改動，還原為上次儲存的內容。",
+            "Discard unsaved edits and revert to the last saved version.",
+        ],
+        "保存当前规则修改并立即生效（Ctrl+S）。" => [
+            "儲存目前規則修改並立即生效（Ctrl+S）。",
+            "Save changes and apply immediately (Ctrl+S).",
+        ],
         _ => return s,
     };
     match index() {
