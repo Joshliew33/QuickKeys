@@ -2,6 +2,18 @@
 
 All notable changes to **QuickKeys** are documented in this file.
 
+## [1.0.5] - 2027-01-01
+
+### Added
+- **Send Files (`发送文件`) rule type**: Send one or more local files together with optional message text directly into chat apps (such as WeChat, QQ, DingTalk, Feishu, Telegram, and Teams) via Windows clipboard `CF_HDROP` (`Preferred DropEffect = DROPEFFECT_COPY`) instead of opening them.
+  - Supports multi-file selection (`Add files…`), one file path per line plus optional message lines (with `{date}` / `{time}` / `{clipboard}` template support), step-by-step **Preview** with file-existence checks, and **Auto-Enter (`自动回车发送`)** (enabled by default for new Send Files rules to paste and send each file/message sequentially, or turn off to batch-paste without pressing Enter).
+  - Respects sensitive/excluded app guards, handles chat confirmation dialogs within the same app process, and supports clipboard restoration (`恢复剪贴板`) and triple Windows clipboard privacy flags.
+- **Configurable launch security confirmation**: Added **Confirm before launching apps (`启动程序前安全确认`)** toggle under **Preferences → Window, system & security** (enabled by default to keep the security baseline; users who launch trusted local apps/scripts frequently can now turn it off).
+
+### Fixed
+- **Fixed `Backup failed: The system cannot find the path specified (os error 3)`**: `vault::write_atomic()` and `save_ui()` now automatically recreate missing parent directories (such as `Data/Backups/`) before writing temp files and retry transient Windows rename locks, preventing save failures when `Data/Backups/` was cleared or missing.
+- **Crisper Chinese typography (Microsoft YaHei)**: Switched UI fonts from `Microsoft YaHei UI` to standard `Microsoft YaHei` (`微软雅黑`) with native Regular (`400`) and Bold (`700`) weights instead of synthetic GDI Semibold (`600`), eliminating blurry headings and labels, and improved text contrast on the inactive Pin (`☆ 置顶`) button.
+
 ## [1.0.4] - 2026-12-27
 
 ### Fixed

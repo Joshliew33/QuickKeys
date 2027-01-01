@@ -423,7 +423,7 @@ fn make_font(size: i32, weight: i32, mono: bool) -> HFONT {
                 w!("Consolas")
             }
         } else {
-            w!("Microsoft YaHei UI")
+            w!("Microsoft YaHei")
         };
         let h = unsafe {
             CreateFontW(
@@ -449,11 +449,13 @@ fn make_font(size: i32, weight: i32, mono: bool) -> HFONT {
 }
 
 pub fn font(size: i32) -> HFONT {
-    make_font(size, if size >= 18 { 600 } else { 400 }, false)
+    // Use native Microsoft YaHei Regular (400) and Bold (700) weights to avoid
+    // blurry GDI synthetic semibold (600) rendering on Chinese text.
+    make_font(size, if size >= 18 { 700 } else { 400 }, false)
 }
 
 pub fn font_semi(size: i32) -> HFONT {
-    make_font(size, 600, false)
+    make_font(size, 700, false)
 }
 
 pub fn mono_font(size: i32) -> HFONT {
@@ -1366,7 +1368,7 @@ impl Canvas {
                 .next()
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(0)
-                .min(5);
+                .min(6);
             let rflags = parts
                 .next()
                 .and_then(|v| v.parse::<u8>().ok())
@@ -1379,7 +1381,9 @@ impl Canvas {
             let disabled = rflags & 1 != 0;
             let pinned = rflags & 2 != 0;
             let dirty = rflags & 4 != 0;
+            let is_send_file = icon == 6;
             let file = icon >= 4;
+            let glyph_id = if is_send_file { 19 } else { icon };
             let y = a.top;
             let is_popup_list = id != 4;
             let bg = if is_popup_list { c.base } else { c.rail };
@@ -1435,7 +1439,7 @@ impl Canvas {
                 px(9) as f32,
             );
             self.glyph(
-                icon,
+                glyph_id,
                 tile_x + (tile_s - 18) / 2,
                 tile_y + (tile_s - 18) / 2,
                 icon_color,
@@ -1502,6 +1506,8 @@ impl Canvas {
             }
             let sub = if !group.is_empty() {
                 format!("#{group}")
+            } else if is_send_file {
+                crate::lang::tr("发送文件").to_owned()
             } else if file {
                 crate::lang::tr("打开文件或网址").to_owned()
             } else {
@@ -1617,6 +1623,7 @@ impl Canvas {
             id,
             6 | 8..=10
                 | 20
+                | 26
                 | 30..=39
                 | 40
                 | 41
@@ -1628,10 +1635,11 @@ impl Canvas {
                 | 84..=87
                 | 119
                 | 120
+                | 128
         ) || (id == 15 && VIEW.get().settings)
         {
             c.card
-        } else if matches!(id, 1 | 2 | 13 | 14 | 50 | 51)
+        } else if matches!(id, 1 | 2 | 13 | 14 | 50 | 51 | 129)
             && (!narrow(unsafe { GetParent(h) }) || VIEW.get().library)
         {
             c.rail
@@ -1728,7 +1736,15 @@ impl Canvas {
                 blend(c.base, 0xffc857, 0.18),
                 if c.light { 0xb57600 } else { 0xffd166 },
             ),
-            17 => (c.surface, c.muted),
+            17 => (c.surface, blend(c.text, c.muted, 0.35)),
+            129 => (
+                blend(c.rail, c.accent, if c.light { 0.1 } else { 0.15 }),
+                if c.light {
+                    c.accent
+                } else {
+                    blend(c.accent, c.text, 0.25)
+                },
+            ),
             6 | 69 | 15 if capturing => (blend(bg, c.accent, 0.24), c.accent),
             6 | 69 => (
                 blend(c.well, c.accent, 0.11),
@@ -1778,7 +1794,7 @@ impl Canvas {
 
         let border = if capturing || focus {
             c.accent
-        } else if (tab && active) || matches!(id, 6 | 15 | 69 | 2 | 17 | 42) {
+        } else if (tab && active) || matches!(id, 6 | 15 | 69 | 2 | 17 | 42 | 129) {
             blend(fill, c.line, 0.72)
         } else if matches!(id, 8 | 9 | 46 | 47 | 10 | 40 | 41 | 45) {
             blend(fill, c.line, 0.35)
@@ -1832,6 +1848,10 @@ impl Canvas {
             self.vector_plus(w / 2, height / 2, px(14), 0xffffff, fill);
             return;
         }
+        if id == 129 && w < px(60) {
+            self.glyph(19, (w - 18) / 2, (height - 18) / 2, ink, fill);
+            return;
+        }
         if id == 2 && w < px(60) {
             self.vector_folder(w / 2, height / 2, px(15), ink, fill);
             return;
@@ -1853,7 +1873,7 @@ impl Canvas {
             15 => 7,
             40 => 11,
             41 => 20,
-            45 => 19,
+            45 | 129 => 19,
             50 => 14,
             51 => 15,
             _ => 99,
@@ -2006,7 +2026,7 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
                 d.itemHeight = px(58) as u32;
                 Some(1)
             }
-            WM_COMMAND if matches!(w, 20 | 30..=39) => {
+            WM_COMMAND if matches!(w, 20 | 26 | 30..=39) => {
                 let b = GetDlgItem(h, w as i32);
                 let on = GetWindowLongPtrW(b, GWLP_USERDATA) == 0;
                 toggle(b, on);
@@ -2021,7 +2041,10 @@ pub fn paint(h: HWND, m: u32, w: usize, l: isize, popup: bool) -> Option<isize> 
 }
 
 fn is_toggle_id(id: i32) -> bool {
-    matches!(id, 20 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119 | 120)
+    matches!(
+        id,
+        20 | 26 | 30..=39 | 52..=56 | 58 | 66..=68 | 78 | 119 | 120 | 128
+    )
 }
 
 pub fn toggle(b: HWND, on: bool) {
@@ -2297,6 +2320,7 @@ pub fn hover(win: HWND, h: HWND) {
                     | 57
                     | 69..=74
                     | 79..=89
+                    | 129
             ) {
             h as usize
         } else {

@@ -315,6 +315,99 @@ pub fn clipboard(owner: HWND, value: &str) -> bool {
     }
 }
 
+#[repr(C)]
+struct DropFiles {
+    p_files: u32,
+    pt_x: i32,
+    pt_y: i32,
+    f_nc: i32,
+    f_wide: i32,
+}
+
+pub fn clipboard_files(owner: HWND, paths: &[&str]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+    let mut wide_list: Vec<u16> = Vec::new();
+    for p in paths {
+        if p.is_empty() || p.contains('\0') {
+            return false;
+        }
+        wide_list.extend(p.encode_utf16());
+        wide_list.push(0);
+    }
+    wide_list.push(0);
+
+    let header_size = std::mem::size_of::<DropFiles>();
+    let total_bytes = header_size + wide_list.len() * std::mem::size_of::<u16>();
+
+    unsafe {
+        for attempt in 0..3 {
+            if OpenClipboard(owner) != 0 {
+                let mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total_bytes);
+                if mem.is_null() {
+                    CloseClipboard();
+                    return false;
+                }
+                let ptr = GlobalLock(mem) as *mut u8;
+                if ptr.is_null() {
+                    GlobalFree(mem);
+                    CloseClipboard();
+                    return false;
+                }
+                let hdr = DropFiles {
+                    p_files: header_size as u32,
+                    pt_x: 0,
+                    pt_y: 0,
+                    f_nc: 0,
+                    f_wide: 1,
+                };
+                std::ptr::copy_nonoverlapping(
+                    (&hdr as *const DropFiles).cast::<u8>(),
+                    ptr,
+                    header_size,
+                );
+                std::ptr::copy_nonoverlapping(
+                    wide_list.as_ptr().cast::<u8>(),
+                    ptr.add(header_size),
+                    wide_list.len() * 2,
+                );
+                GlobalUnlock(mem);
+
+                // CF_HDROP = 15
+                let ok = EmptyClipboard() != 0 && !SetClipboardData(15, mem).is_null();
+                if ok {
+                    let fmt = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+                    if fmt != 0 {
+                        let eff = GlobalAlloc(GMEM_MOVEABLE, 4);
+                        if !eff.is_null() {
+                            let ep = GlobalLock(eff) as *mut u32;
+                            if !ep.is_null() {
+                                *ep = 1; // DROPEFFECT_COPY
+                                GlobalUnlock(eff);
+                                if SetClipboardData(fmt, eff).is_null() {
+                                    GlobalFree(eff);
+                                }
+                            } else {
+                                GlobalFree(eff);
+                            }
+                        }
+                    }
+                    mark_clipboard_private();
+                } else {
+                    GlobalFree(mem);
+                }
+                CloseClipboard();
+                return ok;
+            }
+            if attempt < 2 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+        }
+        false
+    }
+}
+
 unsafe fn mark_clipboard_private() {
     unsafe {
         for name in [

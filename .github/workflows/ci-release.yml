@@ -182,18 +182,22 @@ jobs:
 
           ### 简体中文
           - **便携压缩包**：解压 ``QuickKeys-*-windows-x64.zip`` 后双击 ``QuickKeys.exe`` 即可使用，数据保存在同目录 ``Data/`` 文件夹中。旧版用户可直接在「设置 → 检查更新」（或等待启动后 5 秒自动提醒）一键校验 SHA-256 并热升级。
-          - **本版修复（$tag）**：
-            - **彻底根治快速滚轮穿透到背后应用**：移除 ``night::reflow()`` 对顶层主窗口发送的 ``WM_SETREDRAW(0)/(1)``，避免 Windows ``DefWindowProc`` 临时清除 ``WS_VISIBLE`` 导致连续滚轮瞬间穿透至 Chrome 等背后软件；保留 ``BeginDeferWindowPos + SWP_NOREDRAW + BackBuffer`` 无闪烁重排，并在设置页跳过无关的编辑器滚动条刷新以进一步提升顺滑度
-            - **完整保留安全基线与近期修复**：含设置页开关平滑动画与悬停隔离、启动静默检查新版本与托盘气泡通知、敏感应用零触碰防护、剪贴板三重隐私隔离、防命令/更新跳板加固、DPAPI 本地加密与内存清零、MIT 协议与构建溯源证明
+          - **本版更新（$tag）**：
+            - **新增「发送文件」规则类型**：支持在微信、QQ、钉钉、飞书等聊天窗口按快捷键直接发送多个本地文件及附带文字（支持多选添加文件、模板变量、步骤预览与文件存在性校验），默认开启「自动回车发送」依次粘贴回车发送（关闭时可一次性批量粘贴不回车），全程支持敏感应用防护、剪贴板三重隐私隔离与粘贴后自动恢复
+            - **新增「启动程序前安全确认」设置开关**：在「设置 → 窗口与安全」中可按需关闭高风险可执行程序/脚本的启动确认弹窗（默认仍开启以保持安全基线）
+            - **修复保存报错「备份失败：系统找不到指定的路径 (os error 3)」**：写入前自动重建缺失的 ``Data/Backups/`` 等父目录，并加入临时文件原子重命名重试，彻底避免目录被清理后无法保存的问题
+            - **优化中文字体清晰度（微软雅黑）**：全局 UI 字体切换为标准 ``Microsoft YaHei``（微软雅黑）并使用原生 400 / 700 字重替代 GDI 伪粗体 600，同时提升未激活态「☆ 置顶」按钮对比度
           - **校验与溯源验证**：``SHA256SUMS.txt`` 提供 SHA-256 校验值；支持通过 ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys`` 验证官方 CI 构建溯源。已在 GitHub Actions ``windows-latest`` 通过 ``cargo test``、``cargo clippy --all-targets -- -D warnings`` 与 ``cargo build --release``。
 
           ---
 
           ### English
           - **Portable Package**: Extract ``QuickKeys-*-windows-x64.zip`` and launch ``QuickKeys.exe``. All data is stored locally under ``Data/``. Existing users can upgrade via **Preferences → Check for Updates** (or via the startup update notification) with full SHA-256 verification.
-          - **Fixes in $tag**:
-            - **Eliminated Rapid Scroll-Through into Background Apps**: Removed ``WM_SETREDRAW(FALSE)/(TRUE)`` on the top-level window during ``night::reflow()``, preventing ``DefWindowProc`` from transiently clearing ``WS_VISIBLE`` while rapid wheel ticks hit-test through to underlying apps (such as Chrome); retained flicker-free ``BeginDeferWindowPos + SWP_NOREDRAW + BackBuffer`` layout and skipped redundant editor scrollbar updates in Settings
-            - **Includes Full Security Baseline & Recent Fixes**: Settings toggle hover/animation fixes, startup silent update alerts with tray notifications, zero-touch sensitive app & hotkey guard, triple clipboard privacy isolation, hardened updater & ``open`` checks, DPAPI vault encryption, MIT License, and GitHub Build Provenance Attestations
+          - **What's New in $tag**:
+            - **New "Send Files" Rule Type**: Send multiple local files together with optional message text directly into chat apps (WeChat, QQ, Teams, Telegram, etc.) via ``CF_HDROP`` clipboard paste instead of opening them. Includes multi-file picker, step-by-step preview with existence checks, and **Auto-Enter** (enabled by default for sequential paste + Enter, or turn off to batch-paste)
+            - **Configurable Launch Security Confirmation**: Added **Confirm before launching apps** toggle under **Preferences → Window, system & security** (default on; can now be toggled off for trusted local apps/scripts)
+            - **Fixed Save Error (`os error 3`)**: Automatically recreates missing ``Data/Backups/`` parent directories inside ``vault::write_atomic()`` / ``save_ui()`` with transient rename retries
+            - **Sharper Chinese Typography (Microsoft YaHei)**: Switched UI font face to standard ``Microsoft YaHei`` with native ``400`` / ``700`` weights instead of synthetic GDI ``600`` semibold, and improved contrast on the inactive Pin button
           - **Verification**: Checksums included in ``SHA256SUMS.txt``; verify build provenance with ``gh attestation verify QuickKeys.exe -R Joshliew33/QuickKeys``. Verified on GitHub Actions ``windows-latest`` via ``cargo test``, ``cargo clippy --all-targets -- -D warnings``, and ``cargo build --release``.
           "@
           $notesPath = 'release-notes.md'

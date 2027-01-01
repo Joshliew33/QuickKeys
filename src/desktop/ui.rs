@@ -189,6 +189,39 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RuleKind {
+    Text,
+    Open,
+    SendFile,
+}
+
+impl RuleKind {
+    fn from_action(a: &Action) -> Self {
+        match a {
+            Action::Text(_) => Self::Text,
+            Action::Open(_) => Self::Open,
+            Action::SendFile(_) => Self::SendFile,
+        }
+    }
+
+    fn view_mode(self) -> u8 {
+        match self {
+            Self::Text => 0,
+            Self::Open => 1,
+            Self::SendFile => 2,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Text => "快捷短语",
+            Self::Open => "文件或网址",
+            Self::SendFile => "发送文件",
+        }
+    }
+}
+
 pub struct Panel {
     pub win: HWND,
     filter: HWND,
@@ -204,6 +237,7 @@ pub struct Panel {
     body: HWND,
     status: HWND,
     kind: HWND,
+    mode: RuleKind,
     baseline: (String, String, Option<u16>, bool, trigger::Options),
     hits: Vec<usize>,
     index: Option<usize>,
@@ -239,6 +273,10 @@ impl Panel {
 
     pub fn auto_update_check(&self) -> bool {
         self.prefs & (1 << 19) == 0
+    }
+
+    pub fn confirm_risky_open(&self) -> bool {
+        self.prefs & (1 << 20) == 0
     }
 
     pub fn new(
@@ -370,6 +408,7 @@ impl Panel {
                 (68, "开机自启动"),
                 (78, "敏感应用自动保护"),
                 (119, "本机加密短语库 (DPAPI)"),
+                (128, "启动程序前安全确认"),
                 (120, "启动时自动检查更新"),
                 (57, "还原窗口大小"),
                 (69, "暂停快捷键"),
@@ -414,6 +453,7 @@ impl Panel {
             button(13, "托盘", 22, 614, 150);
             button(14, "退出", 184, 614, 122);
             button(1, "新建短语", 18, 160, 142);
+            button(129, "发送文件", 92, 160, 142);
             button(2, "文件或网址", 168, 160, 142);
             for (i, t) in ["全部", "短语", "文件", "分组"].iter().enumerate() {
                 button(70 + i, t, 18 + i as i32 * 74, 205, 72);
@@ -451,6 +491,7 @@ impl Panel {
             let name = field(5, 372, 120, 318);
             let key = button(6, "未设置", 724, 113, 240);
             button(20, "启用此条", 844, 471, 120);
+            button(26, "自动回车发送", 360, 512, 118);
             let f_trig = field(21, 372, 424, 188);
             let f_win = field(22, 660, 424, 292);
             let f_grp = field(23, 660, 424, 160);
@@ -550,6 +591,7 @@ impl Panel {
                 body,
                 status,
                 kind,
+                mode: RuleKind::Text,
                 baseline: Default::default(),
                 hits: vec![],
                 index: None,
@@ -575,7 +617,7 @@ impl Panel {
             let first = rules.first().map(|r| (0, r));
             p.load(
                 first,
-                first.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
+                first.map_or(RuleKind::Text, |(_, r)| RuleKind::from_action(&r.action)),
             );
             let start_hidden = cli_minimized || (prefs & (1 << 17) != 0);
             if !start_hidden {
@@ -620,7 +662,7 @@ impl Panel {
             let hits = search(rules, &query(self.filter));
             let files = hits
                 .iter()
-                .filter(|&&i| matches!(rules[i].action, Action::Open(_)))
+                .filter(|&&i| matches!(rules[i].action, Action::Open(_) | Action::SendFile(_)))
                 .count();
             let counts = [hits.len(), hits.len() - files, files];
             for i in 0..3 {
@@ -688,6 +730,9 @@ impl Panel {
         }
         if self.checked(17) {
             flags |= trigger::FLAG_PINNED;
+        }
+        if self.checked(26) {
+            flags |= trigger::FLAG_AUTO_ENTER;
         }
         trigger::Options {
             flags,
@@ -819,20 +864,28 @@ impl Panel {
             }
     }
 
-    fn open(&self) -> bool {
-        query(self.kind) == crate::lang::tr("文件或网址")
-    }
-
-    fn load(&mut self, item: Option<(usize, &Rule)>, open: bool) {
+    fn load(&mut self, item: Option<(usize, &Rule)>, mode: RuleKind) {
         self.index = item.map(|v| v.0);
+        self.mode = mode;
         self.shortcut = item.and_then(|(_, r)| r.key);
         let mut opts = item.map(|(_, r)| r.opts.clone()).unwrap_or_default();
-        if item.is_none() && !open {
-            if self.prefs & 16 != 0 {
-                opts.flags |= trigger::FLAG_PASTE;
-            }
-            if self.prefs & 128 != 0 {
-                opts.flags |= trigger::FLAG_RESTORE_CLIP;
+        if item.is_none() {
+            match mode {
+                RuleKind::Text => {
+                    if self.prefs & 16 != 0 {
+                        opts.flags |= trigger::FLAG_PASTE;
+                    }
+                    if self.prefs & 128 != 0 {
+                        opts.flags |= trigger::FLAG_RESTORE_CLIP;
+                    }
+                }
+                RuleKind::SendFile => {
+                    opts.flags |= trigger::FLAG_AUTO_ENTER;
+                    if self.prefs & 128 != 0 {
+                        opts.flags |= trigger::FLAG_RESTORE_CLIP;
+                    }
+                }
+                RuleKind::Open => {}
             }
         }
         set(self.ctrl(21), &opts.string);
@@ -840,6 +893,7 @@ impl Panel {
         set(self.ctrl(23), &opts.group);
         night::toggle(self.ctrl(20), item.is_none_or(|(_, r)| r.enabled));
         night::toggle(self.ctrl(17), opts.flags & trigger::FLAG_PINNED != 0);
+        night::toggle(self.ctrl(26), opts.flags & trigger::FLAG_AUTO_ENTER != 0);
         for i in 0..10 {
             night::toggle(self.ctrl(30 + i), opts.flags & (1 << i) != 0);
         }
@@ -849,17 +903,18 @@ impl Panel {
         if let Some((_, r)) = item {
             name = &r.name;
             body = match &r.action {
-                Action::Open(s) | Action::Text(s) => s,
+                Action::Open(s) | Action::Text(s) | Action::SendFile(s) => s,
             };
         }
         set(self.name, name);
         set(self.body, &body.replace('\n', "\r\n"));
+        set(self.kind, crate::lang::tr(mode.title()));
         set(
-            self.kind,
-            if open {
-                crate::lang::tr("文件或网址")
+            self.ctrl(10),
+            if mode == RuleKind::SendFile {
+                crate::lang::tr("添加文件…")
             } else {
-                crate::lang::tr("快捷短语")
+                crate::lang::tr("选择文件…")
             },
         );
         unsafe {
@@ -875,7 +930,7 @@ impl Panel {
             night::update(
                 self.win,
                 |v| {
-                    v.file = open;
+                    v.mode = mode.view_mode();
                     v.library = false;
                     v.settings = false
                 },
@@ -887,12 +942,13 @@ impl Panel {
         self.stats();
         set(
             self.status,
-            if open {
-                crate::lang::tr("选择文件或粘贴网址，然后保存。")
-            } else if self.index.is_some() {
-                ""
-            } else {
-                crate::lang::tr("描述留空时，自动使用正文首行。")
+            match mode {
+                RuleKind::Open => crate::lang::tr("选择文件或粘贴网址，然后保存。"),
+                RuleKind::SendFile => {
+                    crate::lang::tr("每行一个文件路径，可附带文字行；按快捷键依次发送。")
+                }
+                RuleKind::Text if self.index.is_some() => "",
+                RuleKind::Text => crate::lang::tr("描述留空时，自动使用正文首行。"),
             },
         );
     }
@@ -902,20 +958,35 @@ impl Panel {
         if body.trim().is_empty() {
             return Err(crate::lang::tr("请先填写内容").into());
         }
-        if self.open() && body.contains('\n') {
+        if self.mode == RuleKind::Open && body.contains('\n') {
             return Err(crate::lang::tr("请只填写一个路径或网址").into());
+        }
+        if self.mode == RuleKind::SendFile {
+            let steps = trigger::parse_sendfile_steps(&body);
+            if !steps
+                .iter()
+                .any(|s| matches!(s, trigger::SendStep::File(_)))
+            {
+                return Err(
+                    crate::lang::tr("请至少添加一个文件路径（可点击「添加文件…」）").into(),
+                );
+            }
         }
         let mut name = query(self.name);
         if name.trim().is_empty() {
-            name = body
-                .trim()
-                .lines()
-                .next()
-                .unwrap()
-                .replace('|', " ")
-                .chars()
-                .take(28)
-                .collect();
+            let first_line = body.trim().lines().next().unwrap_or("");
+            let suggested = if self.mode == RuleKind::SendFile
+                && let Some(p) = trigger::looks_like_file_path(first_line)
+            {
+                Path::new(&p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(first_line)
+                    .to_owned()
+            } else {
+                first_line.to_owned()
+            };
+            name = suggested.replace('|', " ").chars().take(28).collect();
         }
         if name.contains('|') || name.trim().is_empty() {
             return Err(crate::lang::tr("请填写不含 | 的名称").into());
@@ -931,13 +1002,13 @@ impl Panel {
                 crate::lang::tr("触发串请使用最多 64 个英文、数字或半角符号，不含空格。").into(),
             );
         }
-        if self.open() && !opts.string.is_empty() {
-            return Err(crate::lang::tr("输入触发串仅适用于短语。").into());
+        if self.mode == RuleKind::Open && !opts.string.is_empty() {
+            return Err(crate::lang::tr("输入触发串仅适用于短语或发送文件。").into());
         }
-        let (kind, value) = if self.open() {
-            ("open", body)
-        } else {
-            ("phrase", encode(&body))
+        let (kind, value) = match self.mode {
+            RuleKind::Open => ("open", body),
+            RuleKind::SendFile => ("sendfile", encode(&body)),
+            RuleKind::Text => ("phrase", encode(&body)),
         };
         Ok(format!("{k}|{name}|{kind}:{}|{value}", opts.store()))
     }
@@ -998,8 +1069,10 @@ impl Panel {
             self.stats();
             return Ok(false);
         }
-        if matches!(id, 1 | 2 | 4..=12 | 17 | 20..=23 | 30..=39 | 42 | 45..=47 | 61 | 64)
-            || code == EN_CHANGE as usize
+        if matches!(
+            id,
+            1 | 2 | 4..=12 | 17 | 20..=23 | 26 | 30..=39 | 42 | 45..=47 | 61 | 64 | 129
+        ) || code == EN_CHANGE as usize
         {
             unsafe {
                 SetTimer(self.win, 94, 100, None);
@@ -1009,7 +1082,7 @@ impl Panel {
             match id {
                 91..=93 => {
                     use crate::lang::{index, select, tr};
-                    let file = self.open();
+                    let mode = self.mode;
                     let expanded = query(self.ctrl(44)) == tr("收起选项 ▴");
                     let old = index();
                     select(id - 91);
@@ -1023,12 +1096,13 @@ impl Panel {
                     if expanded {
                         set(self.ctrl(44), tr("收起选项 ▴"));
                     }
+                    set(self.kind, tr(mode.title()));
                     set(
-                        self.kind,
-                        if file {
-                            tr("文件或网址")
+                        self.ctrl(10),
+                        if mode == RuleKind::SendFile {
+                            tr("添加文件…")
                         } else {
-                            tr("快捷短语")
+                            tr("选择文件…")
                         },
                     );
                     set(self.win, tr("QuickKeys   ·   快捷短语"));
@@ -1225,6 +1299,21 @@ impl Panel {
                         false,
                     );
                 }
+                128 => {
+                    self.prefs ^= 1 << 20;
+                    self.apply();
+                    night::toggle_anim(self.win, self.ctrl(128), self.confirm_risky_open());
+                    self.save_ui()?;
+                    night::toast(
+                        self.win,
+                        if self.confirm_risky_open() {
+                            crate::lang::tr("已启用启动程序前安全确认。")
+                        } else {
+                            crate::lang::tr("已关闭启动程序前安全确认。")
+                        },
+                        !self.confirm_risky_open(),
+                    );
+                }
                 127 => {
                     if self.auto_update_check() && !updater::is_busy() {
                         updater::check_async(self.win, true);
@@ -1347,7 +1436,7 @@ impl Panel {
                     };
                     self.load(
                         Some((i, &rules[i])),
-                        matches!(rules[i].action, Action::Open(_)),
+                        RuleKind::from_action(&rules[i].action),
                     );
                     self.index = None;
                     self.shortcut = None;
@@ -1472,7 +1561,7 @@ impl Panel {
                     self.refresh(rules);
                     self.load(
                         Some((new_idx, &rules[new_idx])),
-                        matches!(rules[new_idx].action, Action::Open(_)),
+                        RuleKind::from_action(&rules[new_idx].action),
                     );
                     night::toast(self.win, crate::lang::tr("已调整顺序。"), false);
                     return Ok(true);
@@ -1542,11 +1631,16 @@ impl Panel {
                         PostQuitMessage(0);
                     }
                 }
-                1 | 2 => {
+                1 | 2 | 129 => {
                     if !self.discard() {
                         return Ok(false);
                     }
-                    self.load(None, id == 2);
+                    let mode = match id {
+                        2 => RuleKind::Open,
+                        129 => RuleKind::SendFile,
+                        _ => RuleKind::Text,
+                    };
+                    self.load(None, mode);
                     SetFocus(self.body);
                 }
                 7 if code == EN_CHANGE as usize => night::scroll(self.body),
@@ -1564,7 +1658,7 @@ impl Panel {
                         }
                         self.load(
                             Some((i, &rules[i])),
-                            matches!(rules[i].action, Action::Open(_)),
+                            RuleKind::from_action(&rules[i].action),
                         );
                     }
                 }
@@ -1598,7 +1692,54 @@ impl Panel {
                     }
                 }
                 40 => {
-                    let text = render(&query(self.body), self.checked(37));
+                    let text = if self.mode == RuleKind::SendFile {
+                        let raw = self.checked(37);
+                        let auto_enter = self.checked(26);
+                        let steps = trigger::parse_sendfile_steps(&query(self.body));
+                        if steps.is_empty() {
+                            crate::lang::tr("请先添加文件路径或附带文字。").to_owned()
+                        } else {
+                            let mut lines = Vec::new();
+                            let enter_tag = if auto_enter {
+                                match crate::lang::index() {
+                                    1 | 2 => " → Enter",
+                                    _ => " → 回车发送",
+                                }
+                            } else {
+                                ""
+                            };
+                            for (idx, step) in steps.iter().enumerate() {
+                                let n = idx + 1;
+                                match step {
+                                    trigger::SendStep::File(p) => {
+                                        let ok = if Path::new(p).exists() {
+                                            "✓"
+                                        } else {
+                                            match crate::lang::index() {
+                                                1 => "✗ 找不到檔案",
+                                                2 => "✗ not found",
+                                                _ => "✗ 找不到文件",
+                                            }
+                                        };
+                                        lines.push(format!(
+                                            "{n}. [{} {ok}] {p}{enter_tag}",
+                                            crate::lang::tr("文件")
+                                        ));
+                                    }
+                                    trigger::SendStep::Text(t) => {
+                                        let rendered = render(t, raw);
+                                        lines.push(format!(
+                                            "{n}. [{}] {rendered}{enter_tag}",
+                                            crate::lang::tr("文字")
+                                        ));
+                                    }
+                                }
+                            }
+                            lines.join("\r\n")
+                        }
+                    } else {
+                        render(&query(self.body), self.checked(37))
+                    };
                     set(self.ctrl(95), &text);
                     set(self.ctrl(90), crate::lang::tr("复制全文"));
                     night::update(self.win, |v| v.preview = true, true);
@@ -1652,7 +1793,7 @@ impl Panel {
                     let item = self.index.map(|i| (i, &rules[i]));
                     self.load(
                         item,
-                        item.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
+                        item.map_or(self.mode, |(_, r)| RuleKind::from_action(&r.action)),
                     );
                 }
                 8 | 9 | 46 | 47 => {
@@ -1666,13 +1807,20 @@ impl Panel {
                     SetFocus(self.body);
                 }
                 10 | 43 => {
-                    let mut buf = vec![0; 32768];
+                    let multi = id == 10 && self.mode == RuleKind::SendFile;
+                    let mut buf = vec![0u16; 32768];
                     let mut dialog = OPENFILENAMEW {
                         lStructSize: size_of::<OPENFILENAMEW>() as u32,
                         hwndOwner: self.win,
                         lpstrFile: buf.as_mut_ptr(),
                         nMaxFile: 32768,
-                        Flags: OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
+                        Flags: OFN_FILEMUSTEXIST
+                            | OFN_NOCHANGEDIR
+                            | if multi {
+                                OFN_ALLOWMULTISELECT | OFN_EXPLORER
+                            } else {
+                                0
+                            },
                         ..Default::default()
                     };
                     if GetOpenFileNameW(&mut dialog) != 0 {
@@ -1692,6 +1840,41 @@ impl Panel {
                                 .replace("\r\n", "\n")
                                 .replace('\n', "\r\n");
                             SendMessageW(self.body, 0xc2, 1, wide(&text).as_ptr() as isize);
+                        } else if multi {
+                            let mut parts = Vec::new();
+                            let mut start = 0;
+                            while start < buf.len() {
+                                let len = buf[start..]
+                                    .iter()
+                                    .position(|&v| v == 0)
+                                    .unwrap_or(buf.len() - start);
+                                if len == 0 {
+                                    break;
+                                }
+                                parts.push(String::from_utf16_lossy(&buf[start..start + len]));
+                                start += len + 1;
+                            }
+                            let selected: Vec<String> = if parts.len() <= 1 {
+                                parts
+                            } else {
+                                let dir = Path::new(&parts[0]);
+                                parts[1..]
+                                    .iter()
+                                    .map(|f| dir.join(f).to_string_lossy().into_owned())
+                                    .collect()
+                            };
+                            if !selected.is_empty() {
+                                let existing = query(self.body);
+                                let mut next = existing.trim_end_matches(['\r', '\n']).to_owned();
+                                for p in selected {
+                                    if !next.is_empty() {
+                                        next.push_str("\r\n");
+                                    }
+                                    next.push_str(&p);
+                                }
+                                set(self.body, &next);
+                                night::scroll(self.body);
+                            }
                         } else {
                             SetWindowTextW(self.body, buf.as_ptr());
                         }
@@ -1755,7 +1938,7 @@ impl Panel {
                     };
                     self.load(
                         item,
-                        item.is_some_and(|(_, r)| matches!(r.action, Action::Open(_))),
+                        item.map_or(RuleKind::Text, |(_, r)| RuleKind::from_action(&r.action)),
                     );
                     if shadowed_warning {
                         night::toast(
@@ -1982,6 +2165,7 @@ impl Panel {
             night::toggle(self.ctrl(68), autostart_enabled());
             night::toggle(self.ctrl(78), self.sensitive_guard());
             night::toggle(self.ctrl(119), self.encrypted);
+            night::toggle(self.ctrl(128), self.confirm_risky_open());
             night::toggle(self.ctrl(120), self.auto_update_check());
             night::scale(self.win, zoom, self.prefs & 8 != 0);
             night::theme(self.win, self.prefs);
@@ -2046,8 +2230,14 @@ impl Panel {
             let r = p.rcNormalPosition;
             let mut a = RECT::default();
             AdjustWindowRect(&mut a, WS_OVERLAPPEDWINDOW, 0);
+            let ui_path = self.path.with_extension("ui");
+            if let Some(parent) = ui_path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                let _ = fs::create_dir_all(parent);
+            }
             fs::write(
-                self.path.with_extension("ui"),
+                ui_path,
                 format!(
                     "{} {} {} {}",
                     self.prefs,
@@ -2200,7 +2390,7 @@ impl Panel {
             self.group_filter.clear();
             SetWindowLongPtrW(self.list, GWLP_USERDATA, 0);
             self.refresh(rules);
-            self.load(None, false);
+            self.load(None, RuleKind::Text);
             night::toast(self.win, crate::lang::tr("短语库已恢复。"), false);
             Ok(true)
         }

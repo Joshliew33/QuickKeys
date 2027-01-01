@@ -106,6 +106,11 @@ pub fn read_text(path: &Path) -> Result<(String, bool), String> {
 }
 
 pub fn write_atomic(path: &Path, text: &str, encrypt: bool) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     let bytes = if encrypt {
         protect(text.as_bytes())?
     } else {
@@ -118,7 +123,14 @@ pub fn write_atomic(path: &Path, text: &str, encrypt: bool) -> Result<(), String
         f.write_all(&bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, path)
+        for attempt in 0..3 {
+            match fs::rename(&tmp, path) {
+                Ok(()) => return Ok(()),
+                Err(e) if attempt == 2 => return Err(e),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+            }
+        }
+        Ok(())
     })();
     if let Err(e) = write_res {
         let _ = fs::remove_file(&tmp);
@@ -139,5 +151,25 @@ pub fn sync_backup_encryption(path: &Path, encrypt: bool) {
         && was_enc != encrypt
     {
         let _ = write_atomic(path, &text, encrypt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomic_creates_missing_parent_dirs() {
+        let root = std::env::temp_dir().join(format!(
+            "quickkeys_vault_test_{}",
+            std::process::id()
+        ));
+        let nested = root.join("Data").join("Backups").join("previous.qkeys");
+        let _ = fs::remove_dir_all(&root);
+        write_atomic(&nested, "hello", false).unwrap();
+        let (content, enc) = read_text(&nested).unwrap();
+        assert_eq!(content, "hello");
+        assert!(!enc);
+        let _ = fs::remove_dir_all(&root);
     }
 }

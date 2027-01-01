@@ -39,6 +39,7 @@
 ### 核心特性
 
 - **极速短语展开**：支持 1–64 个可见 ASCII 字符触发串，仅跟踪位掩码状态、不记录输入历史，并支持输入中途按 `Backspace` 回退修正；保存时自动检测重复触发串与立即触发前缀遮蔽。
+- **一键发送文件（支持文件 + 文字组合）**：新增「发送文件」规则，通过 Windows 剪贴板 `CF_HDROP` 直接向微信、QQ、钉钉、飞书、Telegram 等聊天窗口发送一个或多个本地文件及附带文字（支持多选添加、模板变量、步骤预览与「自动回车发送」逐条粘贴回车，关闭时可一次性批量粘贴）。
 - **丰富的动态模板变量**：
   | 变量 | 作用 |
   | --- | --- |
@@ -57,7 +58,7 @@
 - **桌面纵深安全与防跳板加固**：
   - **极简零第三方依赖**：仅依赖微软官方 `windows-sys`，无遥测、零数据上报（默认启动后 5 秒静默检查一次 GitHub Releases 并在有新版本时提醒，可在设置中一键关闭实现完全离线）。
   - 支持在设置中开启 **本机加密短语库 (DPAPI)**，使用 Windows DPAPI 对 `Data/library.dat`、自动备份及 `usage.dat` 进行当前账户级本地加密，并在释放原生解密缓冲前执行内存清零（导出 `.qkeys` 时会提醒以明文导出以便跨机迁移）。
-  - 恢复外部 `.qkeys` 备份时自动扫描并明文列出高风险可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标（涵盖裸命令名如 `cmd`/`powershell`、`%COMSPEC%` 环境变量、UNC 路径、非常规协议、RTLO 伪装字符与脚本/镜像扩展名）时强制二次确认。
+  - 恢复外部 `.qkeys` 备份时自动扫描并明文列出高风险可执行程序/脚本/外部协议规则；触发高风险「打开文件或网址」目标（涵盖裸命令名如 `cmd`/`powershell`、`%COMSPEC%` 环境变量、UNC 路径、非常规协议、RTLO 伪装字符与脚本/镜像扩展名）时默认二次确认（可在「设置 → 窗口与安全」中按需开关）。
   - 启动时启用 `LOAD_LIBRARY_SEARCH_SYSTEM32` 防便携目录 DLL 劫持、声明 `asInvoker` 最小权限清单、使用命名 Mutex 保证单实例运行。
   - 应用内自动更新锁定 `System32` 绝对路径 `powershell.exe`、强制校验 GitHub 官方发布域名与重定向目标、校验 PE 头与 `SHA256SUMS.txt` 完整 64 位 SHA-256，并在替换前二次校验哈希防止本地 TOCTOU 篡改。
 - **Spotlight 风格多屏快捷搜索**：默认 `Ctrl+Alt+Space` 唤出，自动在当前活动显示器居中弹出；支持多词分词匹配（名称、正文、触发串、路径/网址、分组）、置顶与常用频次优先排序，以及底部实时单行预览。
@@ -133,6 +134,7 @@ cargo build --release
 ### Key Features
 
 - **Fast Text Expansion**: Supports 1–64 printable ASCII trigger strings using bitmask matching (no typed keystroke history stored) with `Backspace` state recovery, plus duplicate and instant-trigger prefix overlap detection on save.
+- **One-Key Send Files (Files + Message Combo)**: Dedicated **Send files** rule type pastes one or more local files and optional message text directly into chat apps (WeChat, QQ, Teams, Telegram, etc.) via Windows `CF_HDROP`, with multi-file selection, step preview, and optional **Auto-Enter** sequential sending.
 - **Dynamic Template Variables**:
   | Variable | Description |
   | --- | --- |
@@ -151,7 +153,7 @@ cargo build --release
 - **Defense-in-Depth Security & Local Vault Encryption**:
   - **Minimal attack surface**: Only depends on Microsoft's `windows-sys` crate—no telemetry and zero user data sent (an optional startup check queries GitHub Releases after 5s to notify you of new versions, never downloads automatically, and can be toggled off in Preferences for 100% offline use).
   - Optional **Encrypt library (DPAPI)** encrypts `Data/library.dat`, automatic backups, and `Data/usage.dat` to the current Windows user account, volatile-zeroizing decrypted DPAPI buffers before freeing memory (exporting `.qkeys` warns that exports are plaintext for cross-PC portability).
-  - Restoring `.qkeys` files inspects and lists risky executable/script/external-protocol `open` targets before import; executing high-risk `open` targets (including bare commands like `cmd`/`powershell`, `%ENV%` expansions, UNC paths, non-standard URI schemes, BiDi/RTLO spoofing, and script/image extensions) forces explicit confirmation.
+  - Restoring `.qkeys` files inspects and lists risky executable/script/external-protocol `open` targets before import; executing high-risk `open` targets (including bare commands like `cmd`/`powershell`, `%ENV%` expansions, UNC paths, non-standard URI schemes, BiDi/RTLO spoofing, and script/image extensions) asks for confirmation by default (toggleable under **Preferences → Window, system & security**).
   - Hardened with `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` anti-DLL-hijacking, an explicit `asInvoker` manifest, and a named single-instance mutex.
   - Fail-closed in-app auto-updater invokes PowerShell strictly from `System32`, enforces a strict GitHub Releases HTTPS host & redirect allowlist, verifies PE header, binary size bounds, and mandatory 64-hex SHA-256 checksums (`SHA256SUMS.txt`), and re-verifies SHA-256 right before self-replacement to prevent local TOCTOU tampering.
 - **Multi-Monitor Spotlight Quick Search**: Press `Ctrl+Alt+Space` anywhere to summon a centered popup on the active monitor. Supports multi-term search (name, body, trigger, path/URL, group), pinned & frequency-ranked results, and live single-line preview.

@@ -6,7 +6,8 @@ pub struct View {
     pub settings: bool,
     pub preview: bool,
     pub library: bool,
-    pub file: bool,
+    /// 0 = Text snippet, 1 = Open file/URL, 2 = Send files
+    pub mode: u8,
     pub empty: bool,
     pub fold: bool,
 }
@@ -17,7 +18,7 @@ impl Default for View {
             settings: false,
             preview: false,
             library: false,
-            file: false,
+            mode: 0,
             empty: false,
             fold: true,
         }
@@ -99,7 +100,7 @@ impl Scene {
 
         self.text(crate::lang::tr("窗口与安全"), x, y, w, 17);
         y += 34;
-        let toggles = [52, 53, 54, 55, 56, 58, 66, 67, 68, 78, 119, 57];
+        let toggles = [52, 53, 54, 55, 56, 58, 66, 67, 68, 78, 119, 128, 57];
         let cols = if small { 1 } else { 2 };
         let rows = (toggles.len() as i32 + cols - 1) / cols;
         self.cards.push([x, y, w, rows * 44 + 16]);
@@ -176,10 +177,11 @@ impl Scene {
             self.text(crate::lang::tr("短语库"), 18, 15, w - 120, 21);
             self.put(89, w - 106, 11, 90, 36);
         }
-        // Compact search bar fused with '+' (new snippet) and folder (file/URL) buttons
-        self.put(3, 44, y + 7, w - 150, 24);
-        self.put(1, w - 94, y + 1, 38, 36);
-        self.put(2, w - 52, y + 1, 38, 36);
+        // Compact search bar fused with '+' (new snippet), send-file, and folder (open file/URL) buttons
+        self.put(3, 44, y + 7, w - 188, 24);
+        self.put(1, w - 130, y + 1, 36, 36);
+        self.put(129, w - 90, y + 1, 36, 36);
+        self.put(2, w - 50, y + 1, 36, 36);
 
         // Unified segmented control pill slot
         self.segmented = Some([14, y + 48, w - 28, 38]);
@@ -229,7 +231,13 @@ impl Scene {
         // Precompute Card 2 + sticky footer heights so the editor canvas expands smoothly
         let ix = x + 14;
         let iw = w - 28;
-        let opt_ids: &[i32] = if v.fold {
+        let opt_ids: &[i32] = if v.mode == 2 {
+            if v.fold {
+                &[26, 38, 30, 32]
+            } else {
+                &[26, 38, 30, 31, 32, 33, 34, 36, 37]
+            }
+        } else if v.fold {
             &[30, 35, 38, 34]
         } else {
             &[30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
@@ -245,7 +253,7 @@ impl Scene {
         let opt_h = opt_rows * 34;
         let trig_h = if small { 138 } else { 70 };
         let card2_h = 12 + trig_h + 42 + opt_h + 12;
-        let toolbar_h = if small && !v.file { 74 } else { 36 };
+        let toolbar_h = if small && v.mode == 0 { 74 } else { 36 };
         let foot_h = if small { 114 } else { 66 };
 
         // Card 1: Description + Hotkey + Body Editor + Split Toolbar
@@ -259,8 +267,13 @@ impl Scene {
         let edit_h = (height - body_top - toolbar_h - 24 - card2_h - 14 - foot_h).max(114);
         self.put(7, ix + 10, body_top + 8, iw - 20, edit_h - 16);
         let tool_y = body_top + edit_h + 6;
-        if v.file {
+        if v.mode == 1 {
             self.put(10, ix, tool_y, iw, 34);
+        } else if v.mode == 2 {
+            let preview_w = (iw / 3).clamp(84, 150);
+            let add_w = iw - preview_w - 8;
+            self.put(10, ix, tool_y, add_w, 34);
+            self.put(40, ix + add_w + 8, tool_y, preview_w, 34);
         } else if !small {
             // Split toolbar: 4 variable pills on left, 3 actions on right with clean breathing gap
             let left_total = (iw * 54) / 100;
@@ -421,7 +434,9 @@ mod tests {
                     ..Default::default()
                 },
             );
-            for id in [78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74, 25, 48, 49, 119, 120] {
+            for id in [
+                78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 69, 24, 74, 25, 48, 49, 119, 120, 128,
+            ] {
                 assert!(prefs.nodes.iter().any(|e| e.0 == id));
             }
             let preview = scene(
@@ -442,31 +457,33 @@ mod tests {
             280, 319, 390, 519, 550, 620, 898, 900, 920, 1000, 1120, 1400,
         ] {
             for h in [215, 340, 575, 752, 920] {
-                for n in 0..64 {
-                    let s = scene(
-                        w,
-                        h,
-                        View {
-                            settings: n & 1 != 0,
-                            preview: n & 32 != 0,
-                            library: n & 2 != 0,
-                            empty: n & 4 != 0,
-                            file: n & 8 != 0,
-                            fold: n & 16 != 0,
-                        },
-                    );
-                    for &(id, [x, y, a, b]) in &s.nodes {
-                        assert!(
-                            x >= 0 && y >= 0 && x + a <= w && y + b <= s.height && a > 0 && b > 0,
-                            "{id} at {w}x{h}: [{x},{y},{a},{b}] height={}",
-                            s.height
+                for mode in 0..=2u8 {
+                    for n in 0..32 {
+                        let s = scene(
+                            w,
+                            h,
+                            View {
+                                settings: n & 1 != 0,
+                                preview: n & 16 != 0,
+                                library: n & 2 != 0,
+                                empty: n & 4 != 0,
+                                mode,
+                                fold: n & 8 != 0,
+                            },
                         );
-                        for &(other, [u, t, c, d]) in &s.nodes {
-                            if id != other {
-                                assert!(
-                                    x + a <= u || u + c <= x || y + b <= t || t + d <= y,
-                                    "{id} overlaps {other} at {w}x{h}"
-                                );
+                        for &(id, [x, y, a, b]) in &s.nodes {
+                            assert!(
+                                x >= 0 && y >= 0 && x + a <= w && y + b <= s.height && a > 0 && b > 0,
+                                "{id} at {w}x{h} (mode={mode}): [{x},{y},{a},{b}] height={}",
+                                s.height
+                            );
+                            for &(other, [u, t, c, d]) in &s.nodes {
+                                if id != other {
+                                    assert!(
+                                        x + a <= u || u + c <= x || y + b <= t || t + d <= y,
+                                        "{id} overlaps {other} at {w}x{h} (mode={mode})"
+                                    );
+                                }
                             }
                         }
                     }

@@ -14,6 +14,7 @@ use std::collections::HashMap;
 enum Action {
     Text(String),
     Open(String),
+    SendFile(String),
 }
 
 #[derive(Debug)]
@@ -92,6 +93,7 @@ fn parse(input: &str) -> Result<Vec<Rule>, String> {
             "phrase" => Action::Text(value.replace("%0A", "\n").replace("%25", "%")),
             "text" => Action::Text(value.replace("\\n", "\n")),
             "open" => Action::Open(value.trim().into()),
+            "sendfile" => Action::SendFile(value.replace("%0A", "\n").replace("%25", "%")),
             _ => return Err(error()),
         };
         rules.push(Rule {
@@ -125,7 +127,7 @@ fn search(rules: &[Rule], q: &str) -> Vec<usize> {
             let trig = r.opts.string.to_lowercase();
             let group = r.opts.group.to_lowercase();
             let body = match &r.action {
-                Action::Text(t) | Action::Open(t) => t.to_lowercase(),
+                Action::Text(t) | Action::Open(t) | Action::SendFile(t) => t.to_lowercase(),
             };
             terms.iter().all(|term| {
                 name.contains(term)
@@ -365,7 +367,7 @@ fn main() {
             r.name,
             match &r.action {
                 Action::Text(t) => expand(t, "{date}", "{time}"),
-                Action::Open(p) => p.clone(),
+                Action::Open(p) | Action::SendFile(p) => p.clone(),
             }
         );
     }
@@ -577,4 +579,14 @@ fn example_trigger() {
     let mut m = trigger::Matcher::default();
     assert_eq!(m.feed(&r[1].opts, b'=', true), None);
     assert_eq!(m.feed(&r[1].opts, b'=', true), Some((2, false)));
+
+    let sf_body = "C:\\Users\\Demo\\a.md\nC:\\Users\\Demo\\b.md\n请查收以上文档。";
+    let sf_line = format!(
+        "@117|发送文档|sendfile:{}::|{}",
+        trigger::FLAG_IMMEDIATE | trigger::FLAG_AUTO_ENTER,
+        encode(sf_body)
+    );
+    let sf_rules = parse(&sf_line).unwrap();
+    assert_eq!(sf_rules[0].action, Action::SendFile(sf_body.into()));
+    assert_ne!(sf_rules[0].opts.flags & trigger::FLAG_AUTO_ENTER, 0);
 }
